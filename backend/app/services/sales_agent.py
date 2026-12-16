@@ -238,19 +238,115 @@ def _resilient_fallback_reply(
             guardrails,
         )
 
-    # 9. Undecided / Returning / General Discovery
+    # 9. Integration & Go-Live questions
+    if intent == "integration_inquiry":
+        kb_res = tool_search_knowledge_base("IT LOS LMS integration SFTP REST API deployment time")
+        tool_calls_log.append({"tool": "search_knowledge_base", "result": kb_res})
+        return (
+            f"{prefix}Great question on integration, {lead.name}. You don't need any heavy core-banking changes to get started:\n"
+            f"- **Fast Pilot Launch (7–10 days):** Most lenders start via secure daily SFTP/CSV sync with zero IT bottleneck.\n"
+            f"- **Production Sync (2–3 weeks):** Pre-built REST APIs and real-time webhooks compatible with **Pennant, Finnone, LendFoundry**, and custom LMS stacks.\n\n"
+            f"Which LMS/LOS does {lead.company or 'your team'} currently run on?",
+            tool_calls_log,
+            guardrails,
+        )
+
+    # 10. Human escalation request
+    if intent == "human_escalation":
+        lead.needs_human_escalation = True
+        lead.escalation_reason = f"Prospect requested human specialist: {user_message[:120]}"
+        db.commit()
+        return (
+            f"{prefix}Absolutely, {lead.name}. I've flagged our Enterprise Account Executive to join this thread with full context on {lead.company or 'your portfolio'}. "
+            f"Would you prefer they call you today, or should I lock a 15-minute calendar slot for tomorrow at 11:00 AM IST?",
+            tool_calls_log,
+            guardrails,
+        )
+
+    # 11. Explicit rejection
+    if intent == "objection_rejection":
+        return (
+            f"{prefix}Completely understood, {lead.name} — appreciate your candor. I won't push if the timing isn't right for {lead.company or 'your team'}. "
+            f"If your early-bucket roll rates or agency costs ever become a priority later this year, feel free to message anytime (or reply 'stop' if you'd prefer zero follow-ups).",
+            tool_calls_log,
+            guardrails,
+        )
+
+    # 12. Greeting
+    if intent == "greeting":
+        if is_returning and (lead.monthly_delinquent_accounts or lead.target_buckets):
+            return (
+                f"{prefix}Hi again, {lead.name}! Good to see you back. I still have {lead.company or 'your'} context saved "
+                f"({lead.monthly_delinquent_accounts or 'your'} monthly accounts, {lead.target_buckets or 'DPD collections'}).\n\n"
+                f"How can I help today — would you like to review pricing & ROI, compare modules, or lock in a demo/pilot slot?",
+                tool_calls_log,
+                guardrails,
+            )
+        return (
+            f"{prefix}Hi {lead.name}! I'm Maya, CredResolve's AI Sales Specialist. We help {lead.segment} lenders automate debt recovery across **Digital Nudges (0–30 DPD)**, **Multi-lingual Voice AI (1–90 DPD)**, **Aayudh Strategy Routing**, **Field OS**, and **Legal/ODR**.\n\n"
+            f"What's top of mind for {lead.company or 'your collections team'} right now — reducing bounce-day calling costs, improving early-bucket resolution, or late-stage NPA recovery?",
+            tool_calls_log,
+            guardrails,
+        )
+
+    # 13. Affirmative follow-up ("yes", "sure", "tell me more", "go ahead") -> progress funnel!
+    if intent == "affirmative_followup":
+        if not lead.monthly_delinquent_accounts:
+            return (
+                f"{prefix}Awesome! To give you accurate numbers for {lead.company or 'your portfolio'}, roughly how many delinquent/bounce accounts do you handle per month, and across which DPD buckets (0–30, 31–90, or 90+)?",
+                tool_calls_log,
+                guardrails,
+            )
+        if lead.stage != "converted":
+            pricing = tool_calculate_roi_and_pricing(lead.monthly_delinquent_accounts, lead.target_buckets or "0-90 DPD")
+            tool_calls_log.append({"tool": "calculate_roi_and_pricing", "result": pricing})
+            return (
+                f"{prefix}Here's a tailored snapshot for **{lead.company or 'your portfolio'}** ({pricing['monthly_accounts']:,} monthly accounts):\n"
+                f"- **Recommended Tier:** {pricing['recommended_plan']} (₹{pricing['monthly_platform_fee_inr']:,}/mo platform + ~₹{pricing['estimated_monthly_usage_inr']:,}/mo usage)\n"
+                f"- **Projected Savings vs BPO:** ~₹{pricing['roi_vs_legacy_bpo']['estimated_monthly_savings_inr']:,}/month (**{pricing['roi_vs_legacy_bpo']['cost_reduction_pct']}% lower cost**)\n"
+                f"- **Fastest Proof:** 30-Day Champion-Challenger Pilot at **₹75,000** (100% waived on annual sign-up).\n\n"
+                f"Shall I book a 20-minute live demo for **tomorrow at 11:00 AM IST** (just reply *'Book demo tomorrow at 11 AM'*)?",
+                tool_calls_log,
+                guardrails,
+            )
+        return (
+            f"{prefix}Your booking is already confirmed, {lead.name}! Feel free to ask about RBI compliance,LMS/LOS integrations, or any specific module ahead of our session.",
+            tool_calls_log,
+            guardrails,
+        )
+
+    # 14. Undecided / Returning / Specific RAG-grounded Product Discovery
     welcome = (
-        f"Welcome back, {lead.name}! Picking up right where we left off for {lead.company or 'your team'} "
+        f"Welcome back, {lead.name}! Building on {lead.company or 'your'} profile "
         f"({lead.monthly_delinquent_accounts or 'your'} monthly accounts, {lead.target_buckets or 'delinquency buckets'}): "
-        if is_returning
-        else f"Hi {lead.name}! "
+        if is_returning and (lead.touch_count or 0) <= 3
+        else ""
     )
 
     if intent == "undecided_exploration":
         return (
             f"{prefix}{welcome}Totally fair to take your time before committing to a new collections stack. "
             f"Most {lead.segment} heads who are exploring start without any heavy IT lift — just a **30-day Champion-Challenger Pilot (₹75,000, waived on annual conversion)** on 10,000 accounts so you can see real recovery uplift and hear our Hinglish Voice AI on your own portfolio.\n\n"
-            f"To help you evaluate with zero pressure, would it be more helpful to (1) hear a 2-minute Voice AI sample & see an ROI estimate, or (2) schedule a quick 15-minute discovery call next week?",
+            f"To help you evaluate with zero pressure, would it be more helpful to (1) see an ROI estimate for your volume, or (2) schedule a quick 15-minute discovery call next week?",
+            tool_calls_log,
+            guardrails,
+        )
+
+    # Use top retrieved RAG chunk dynamically when the user asks a specific product/feature question!
+    top_chunk = rag_chunks[0] if rag_chunks else None
+    if top_chunk and top_chunk.get("score", 0) >= 0.08:
+        kb_res = tool_search_knowledge_base(user_message, top_k=2)
+        tool_calls_log.append({"tool": "search_knowledge_base", "result": kb_res})
+        primary = kb_res["results"][0]
+        next_q = (
+            "Roughly how many delinquent accounts per month would you look to run through this?"
+            if not lead.monthly_delinquent_accounts
+            else "Would you like me to calculate your monthly ROI on this, or book a 20-minute live demo?"
+        )
+        return (
+            f"{prefix}{welcome}Here's how **{primary['title']}** works at CredResolve:\n\n"
+            f"{primary['text']}\n\n"
+            f"{next_q}",
             tool_calls_log,
             guardrails,
         )
@@ -264,16 +360,16 @@ def _resilient_fallback_reply(
     if missing_qs:
         q_str = " and ".join(missing_qs)
         return (
-            f"{prefix}{welcome}CredResolve helps {lead.segment} teams automate end-to-end collections with our **Digital Nudges**, **Multi-lingual Voice AI**, **Aayudh Strategy Engine**, **Field OS**, and **Legal/ODR** — cutting collection costs by 40–60% while staying 100% RBI-compliant.\n\n"
-            f"To tailor the right recommendation and ROI projection for {lead.company or 'your team'}, could you share {q_str}?",
+            f"{prefix}{welcome}CredResolve helps {lead.segment} teams automate end-to-end collections across **Digital Nudges**, **Multi-lingual Voice AI**, **Aayudh Strategy Routing**, **Field OS**, and **Legal/ODR** — cutting collection costs by 40–60% while staying 100% RBI-compliant.\n\n"
+            f"To tailor the right recommendation for {lead.company or 'your team'}, could you share {q_str}?",
             tool_calls_log,
             guardrails,
         )
 
     return (
         f"{prefix}{welcome}For {lead.company or 'your portfolio'} ({lead.monthly_delinquent_accounts:,} accounts across {lead.target_buckets}), "
-        f"I'd recommend pairing **CredResolve Voice AI** with our **Aayudh Strategy Engine** to automate early-to-mid bucket recoveries while keeping 100% RBI auditability.\n\n"
-        f"Would you like to see a tailored pricing & ROI breakdown, or book a 20-minute live demo / 30-day Champion-Challenger pilot?",
+        f"pairing **CredResolve Voice AI** with our **Aayudh Strategy Engine** is typically the highest-ROI starting point.\n\n"
+        f"Would you like to see a tailored pricing & ROI quote, compare us with your current vendor, or book a 20-minute live demo?",
         tool_calls_log,
         guardrails,
     )
@@ -387,8 +483,8 @@ def process_chat_turn(
     guardrail_flags: List[str] = []
     fallback_triggered = False
 
-    # Hard opt-out enforcement even before calling LLM
-    if lead.opted_out or nlu["opt_out"]:
+    # Hard opt-out enforcement vs inbound re-engagement on previously opted-out leads
+    if nlu["opt_out"]:
         res = tool_record_opt_out(db, lead, reason=user_message[:180])
         tool_calls_log.append({"tool": "record_opt_out", "result": res})
         guardrail_flags.append("opt_out_enforced")
@@ -399,7 +495,24 @@ def process_chat_turn(
         )
         model_used = "compliance-guardrail-direct"
         conv.status = "opted_out"
+    elif lead.opted_out and nlu["intent"] == "greeting":
+        guardrail_flags.append("dnd_profile_inbound_notice")
+        reply_text = (
+            f"Hi {lead.name}! Your profile is currently marked **Do Not Contact (Opted-Out)** from an earlier request, "
+            f"so all automated outreach is blocked. If you'd like to re-open our conversation, just reply **'opt in'** "
+            f"(or ask any question about CredResolve) to re-enable chat!"
+        )
+        model_used = "compliance-guardrail-direct"
     else:
+        if lead.opted_out:
+            # Prospect voluntarily re-initiated a substantive inbound inquiry or typed 'opt in'
+            lead.opted_out = False
+            lead.consent_status = "re_opted_in_inbound"
+            lead.stage = "engaged"
+            lead.disposition = "re_engaged_inbound"
+            conv.status = "active"
+            guardrail_flags.append("inbound_consent_restored")
+            db.commit()
         use_llm = (
             settings.has_openai_key
             and not fault_config.simulate_llm_failure

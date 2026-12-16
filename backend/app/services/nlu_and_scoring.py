@@ -140,6 +140,12 @@ def analyze_message(message: str, lead: Lead) -> Dict[str, Any]:
     # 6. Intent classification
     if opt_out:
         intent = "opt_out"
+    elif re.search(r"\b(opt[\s-]?in|re-?subscribe|unblock|resume chat)\b", t):
+        intent = "opt_in_resume"
+    elif re.fullmatch(r"(hi|hello|hey|good morning|good afternoon|good evening|namaste)[!.?,\s]*", t):
+        intent = "greeting"
+    elif re.fullmatch(r"(yes|yeah|yep|sure|ok|okay|sounds good|go ahead|tell me more|please do|let'?s see)[!.?,\s]*", t):
+        intent = "affirmative_followup"
     elif requested_discount is not None and requested_discount > 10.0:
         intent = "unauthorized_discount_request"
     elif any(k in t for k in ["book a demo", "schedule a demo", "let's do a demo", "book demo", "start pilot", "start the pilot", "sign up for pilot", "go ahead with pilot", "confirm demo", "confirm pilot", "tomorrow at", "tuesday at", "wednesday at", "thursday at", "friday at", "monday at"]):
@@ -152,6 +158,8 @@ def analyze_message(message: str, lead: Lead) -> Dict[str, Any]:
         intent = "pricing_inquiry"
     elif any(k in t for k in ["rbi", "compliance", "iso", "soc", "security", "data", "harassment", "privacy", "localization"]):
         intent = "compliance_security_inquiry"
+    elif any(k in t for k in ["integration", "integrate", "api", "sftp", "lms", "los", "deploy", "go live", "how long"]):
+        intent = "integration_inquiry"
     elif any(k in t for k in ["not sure", "undecided", "thinking", "maybe", "confused", "exploring", "just looking", "need time"]):
         intent = "undecided_exploration"
     elif any(k in t for k in ["human", "speak to someone", "sales manager", "vp", "escalate"]):

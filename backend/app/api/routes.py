@@ -314,3 +314,29 @@ def update_faults(payload: FaultConfigUpdate):
 @router.post("/kb/reload")
 def reload_kb():
     return rag_service.reload()
+
+
+@router.post("/leads/{lead_id}/opt-in")
+def restore_lead_consent(lead_id: int, db: Session = Depends(get_db)):
+    lead = db.query(Lead).filter(Lead.id == lead_id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    lead.opted_out = False
+    lead.consent_status = "granted"
+    lead.stage = "engaged"
+    lead.disposition = "re_engaged_inbound"
+    db.commit()
+    return _serialize_lead(lead)
+
+
+@router.post("/system/openai-key")
+def set_runtime_openai_key(payload: Dict[str, Any]):
+    key = (payload.get("api_key") or "").strip()
+    settings = get_settings()
+    settings.openai_api_key = key
+    rag_service.embeddings = None
+    return {
+        "openai_configured": settings.has_openai_key,
+        "chat_model": settings.openai_chat_model,
+        "complex_model": settings.openai_complex_model,
+    }
