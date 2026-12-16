@@ -249,6 +249,46 @@ def tool_record_opt_out(db: Session, lead: Lead, reason: str = "Customer request
     }
 
 
+def tool_update_booking(
+    db: Session,
+    lead: Lead,
+    new_scheduled_for: Optional[str] = None,
+    invite_colleagues: Optional[str] = None,
+    cancel: bool = False,
+) -> Dict[str, Any]:
+    """Reschedule an existing demo/pilot/callback, add colleague emails, or cancel it."""
+    booking = (
+        db.query(Booking)
+        .filter(Booking.lead_id == lead.id, Booking.status != "cancelled")
+        .order_by(Booking.id.desc())
+        .first()
+    )
+    if not booking:
+        return {"found": False, "message": "No active booking found for this lead yet."}
+
+    if cancel:
+        booking.status = "cancelled"
+        lead.disposition = "booking_cancelled"
+        db.commit()
+        return {"found": True, "booking_id": booking.id, "status": "cancelled"}
+
+    if new_scheduled_for:
+        booking.scheduled_for = new_scheduled_for
+    if invite_colleagues:
+        existing_notes = booking.notes or ""
+        booking.notes = f"{existing_notes} | Invited colleagues: {invite_colleagues}".strip(" |")
+    db.commit()
+    db.refresh(booking)
+    return {
+        "found": True,
+        "booking_id": booking.id,
+        "booking_type": booking.booking_type,
+        "scheduled_for": booking.scheduled_for,
+        "notes": booking.notes,
+        "status": booking.status,
+    }
+
+
 OPENAI_TOOLS_SCHEMA: List[Dict[str, Any]] = [
     {
         "type": "function",
@@ -323,6 +363,21 @@ OPENAI_TOOLS_SCHEMA: List[Dict[str, Any]] = [
                     "reason": {"type": "string"},
                 },
                 "required": ["reason"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "update_booking",
+            "description": "Reschedule/adjust the time of an existing demo/pilot booking, add colleague email addresses to the invite, or cancel the booking.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "new_scheduled_for": {"type": "string", "description": "New requested date/time slot in IST."},
+                    "invite_colleagues": {"type": "string", "description": "Colleague names or emails to add to the invite."},
+                    "cancel": {"type": "boolean", "description": "Set true only if the prospect wants to cancel."},
+                },
             },
         },
     },

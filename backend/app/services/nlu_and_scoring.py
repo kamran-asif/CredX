@@ -160,12 +160,21 @@ def analyze_message(message: str, lead: Lead, last_assistant_message: str = "") 
         re.fullmatch(r"(yes|yeah|yep|sure|ok|okay|sounds good|go ahead|please do|yes please|book it|do it|confirm)[!.?,\s]*", t)
     )
 
+    is_booking_modification = bool(
+        re.search(r"\b(reschedule|adjust|change|move|shift|postpone|update|modify|cancel)\b.*\b(time|slot|date|demo|pilot|meeting|booking|schedule|call)\b", t)
+        or re.search(r"\b(time|slot|date|schedule)\b.*\b(reschedule|adjust|change|move|shift|update)\b", t)
+        or re.search(r"\b(invite|add|include|bring)\b.*\b(colleague|colleagues|team|cto|vp|manager|email|people|member)\b", t)
+        or (lead.stage == "converted" and any(k in t for k in ["adjust time", "change time", "new time", "different time", "reschedule", "invite", "colleague", "cancel booking", "cancel demo"]))
+    )
+
     if opt_out:
         intent = "opt_out"
     elif re.search(r"\b(opt[\s-]?in|re-?subscribe|unblock|resume chat)\b", t):
         intent = "opt_in_resume"
     elif requested_discount is not None and requested_discount > 10.0:
         intent = "unauthorized_discount_request"
+    elif is_booking_modification:
+        intent = "booking_management"
     elif is_explicit_booking or (bot_just_offered_slot and is_affirmative):
         intent = "booking_conversion"
     elif re.fullmatch(r"(hi|hello|hey|good morning|good afternoon|good evening|namaste)[!.?,\s]*", t):

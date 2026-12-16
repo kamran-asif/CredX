@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 
 logger = logging.getLogger("credresolve.sales_agent")
@@ -20,6 +21,7 @@ from .tools import (
     tool_record_opt_out,
     tool_request_deal_desk_escalation,
     tool_search_knowledge_base,
+    tool_update_booking,
 )
 
 SYSTEM_PROMPT = """You are Maya, an Enterprise AI Sales Specialist at CredResolve (Credhas Technology Pvt. Ltd., Gurugram), India's AI-native debt collection and loan resolution operating system for Banks, NBFCs, Fintech Lenders, and ARCs.
@@ -83,6 +85,14 @@ def _execute_tool(name: str, args: Dict[str, Any], db: Session, lead: Lead) -> D
         )
     if name == "record_opt_out":
         return tool_record_opt_out(db=db, lead=lead, reason=str(args.get("reason", "User requested opt-out")))
+    if name == "update_booking":
+        return tool_update_booking(
+            db=db,
+            lead=lead,
+            new_scheduled_for=args.get("new_scheduled_for"),
+            invite_colleagues=args.get("invite_colleagues"),
+            cancel=bool(args.get("cancel", False)),
+        )
     return {"error": f"Unknown tool: {name}"}
 
 
@@ -149,6 +159,64 @@ def _resilient_fallback_reply(
             f"1. Start with our **30-Day Champion-Challenger Pilot at ₹75,000** (100% waived if you convert to an annual plan).\n"
             f"2. I've logged a **Deal Desk approval request (#{esc['deal_desk_request_id']})** for our VP of Sales to review custom enterprise terms with you.\n\n"
             f"Would you like to lock in a 20-minute scoping call with our Deal Desk / Sales Lead tomorrow at 11:00 AM IST?",
+            tool_calls_log,
+            guardrails,
+        )
+
+    # 3.5 Booking management: adjust time, reschedule, invite colleagues, or cancel
+    if intent == "booking_management":
+        msg_l = user_message.lower()
+        wants_cancel = bool(re.search(r"\b(cancel)\b", msg_l)) and "how" not in msg_l
+        emails = re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", user_message)
+        new_slot = None
+        for day in ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "tomorrow", "today", "next week"]:
+            if day in msg_l:
+                idx = msg_l.find(day)
+                new_slot = user_message[idx:].strip().rstrip(".!?")[:60]
+                break
+        if not new_slot:
+            m_time = re.search(r"\b(\d{1,2}(?::\d{2})?\s*(?:am|pm)(?:\s*ist)?)\b", msg_l)
+            if m_time:
+                new_slot = m_time.group(1).upper()
+
+        if wants_cancel or new_slot or emails:
+            upd = tool_update_booking(
+                db=db,
+                lead=lead,
+                new_scheduled_for=new_slot,
+                invite_colleagues=", ".join(emails) if emails else None,
+                cancel=wants_cancel,
+            )
+            tool_calls_log.append({"tool": "update_booking", "result": upd})
+            if not upd.get("found"):
+                return (
+                    f"You don't have an active booking yet, {lead.name} — you can pick any date and IST slot using the **Book Slot / Callback** button at the top right, or just tell me your preferred day and time right here!",
+                    tool_calls_log,
+                    guardrails,
+                )
+            if wants_cancel:
+                return (
+                    f"Done, {lead.name} — I have cancelled Booking #{upd['booking_id']}. Whenever you'd like to schedule a new time, just message me or use **Book Slot / Callback**.",
+                    tool_calls_log,
+                    guardrails,
+                )
+            parts = []
+            if new_slot:
+                parts.append(f"updated your slot to **{upd['scheduled_for']}**")
+            if emails:
+                parts.append(f"added **{', '.join(emails)}** to the calendar invite")
+            return (
+                f"All set, {lead.name}! I've {' and '.join(parts)} (Booking #{upd['booking_id']}). Need any other changes before the session?",
+                tool_calls_log,
+                guardrails,
+            )
+
+        # User asked *how* to adjust time / invite colleagues without giving the new slot yet
+        return (
+            f"Easy, {lead.name}! You can adjust your session or add teammates in two ways:\n"
+            f"1. **Right here in chat:** Just reply with your preferred day/time and any colleague emails (for example: *'Move to Friday at 3:00 PM IST and invite cto@company.com'*) and I'll update your booking immediately.\n"
+            f"2. **Calendar Picker:** Click **Book Slot / Callback** at the top-right of this window to pick a new date and IST time slot directly.\n\n"
+            f"What new time or colleague email would you like me to set?",
             tool_calls_log,
             guardrails,
         )
@@ -357,6 +425,40 @@ def _resilient_fallback_reply(
             guardrails,
         )
 
+    # Contextual check: if Maya just asked for a new time or colleague email on an active booking
+    emails_in_msg = re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", user_message)
+    time_in_msg = re.search(r"\b(monday|tuesday|wednesday|thursday|friday|tomorrow|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b", user_message.lower())
+    if lead.stage == "converted" and (emails_in_msg or time_in_msg):
+        upd = tool_update_booking(
+            db=db,
+            lead=lead,
+            new_scheduled_for=user_message.strip()[:60] if time_in_msg else None,
+            invite_colleagues=", ".join(emails_in_msg) if emails_in_msg else None,
+        )
+        if upd.get("found"):
+            tool_calls_log.append({"tool": "update_booking", "result": upd})
+            return (
+                f"Updated, {lead.name}! Your session (Booking #{upd['booking_id']}) is now set for **{upd['scheduled_for']}**"
+                + (f" with **{', '.join(emails_in_msg)}** included on the invite." if emails_in_msg else "."),
+                tool_calls_log,
+                guardrails,
+            )
+
+    # Specific direct Q&A topics (languages, bounce spikes, pilot details) before generic discovery
+    msg_low = user_message.lower()
+    if any(k in msg_low for k in ["language", "hindi", "hinglish", "regional", "tamil", "telugu", "marathi", "bengali", "kannada"]):
+        return (
+            f"CredResolve's Voice AI and Digital Nudges support **Hindi, English, Hinglish, Marathi, Tamil, Telugu, Kannada, and Bengali** (plus 12+ localized digital reminder templates), switching languages dynamically mid-call with sub-800ms latency.",
+            tool_calls_log,
+            guardrails,
+        )
+    if any(k in msg_low for k in ["how", "what", "can i", "can we", "where", "who"]) and lead.stage == "converted":
+        return (
+            f"Since your session is already booked, our Solutions Architect can walk through that live on your call! If you'd like to reschedule or add teammates right now, just reply with the new day/time or their email addresses (or ask about Voice AI, Aayudh routing, Field OS, Legal ODR, or RBI compliance).",
+            tool_calls_log,
+            guardrails,
+        )
+
     missing_qs = []
     if not lead.monthly_delinquent_accounts:
         missing_qs.append("roughly how many delinquent/bounce accounts you handle per month")
@@ -488,8 +590,9 @@ def process_chat_turn(
     rag_chunks, rag_mode = rag_service.search(user_message, top_k=4)
     rag_source_titles = [f"{c['title']} ({rag_mode})" for c in rag_chunks]
 
-    # Decide model routing: gpt-4o for complex negotiation/contradictions, gpt-4o-mini for fast standard turns
-    chosen_model = settings.openai_complex_model if nlu["is_complex_turn"] else settings.openai_chat_model
+    # Decide model routing: complex model for high-stakes negotiation/contradictions, fast model for standard turns
+    api_key, base_url, fast_model, complex_model = settings.resolve_llm_client_config()
+    chosen_model = complex_model if nlu["is_complex_turn"] else fast_model
 
     reply_text = ""
     model_used = chosen_model
@@ -559,7 +662,7 @@ def process_chat_turn(
             guardrail_flags.append("inbound_consent_restored")
             db.commit()
         use_llm = (
-            settings.has_openai_key
+            settings.has_llm_key
             and not fault_config.simulate_llm_failure
             and not fault_config.force_fallback_mode
         )
@@ -577,7 +680,7 @@ def process_chat_turn(
 
         if use_llm:
             try:
-                client = OpenAI(api_key=settings.openai_api_key, timeout=20.0, max_retries=1)
+                client = OpenAI(api_key=api_key, base_url=base_url, timeout=20.0, max_retries=1)
                 history_rows = (
                     db.query(Message)
                     .filter(Message.lead_id == lead.id)

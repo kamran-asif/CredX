@@ -1,37 +1,37 @@
 # CredResolve AI Sales Agent — Automated Daily Management Report (2026-12-16)
 
 ## 1. Executive Summary
-CredResolve's AI Sales Agent engaged **8 leads**, qualifying **7 (87.5%)** and converting **3 (37.5%)** into booked demos/pilots representing **₹18,042,000** in estimated annual contract value (ACV).
+CredResolve's AI Sales Agent engaged **9 leads**, qualifying **8 (88.9%)** and converting **4 (44.4%)** into booked demos/pilots representing **₹23,989,200** in estimated annual contract value (ACV).
 
-Operationally, the agent handled **13 turns** at an average latency of **14 ms** (P95: 25 ms) and total LLM spend of **\$0.0000** (\$0.0000/conversion). Compliance guardrails enforced **2 opt-out(s)** with zero post-opt-out leakage and logged **19 audit event(s)** for continuous review.
+Operationally, the agent handled **18 turns** at an average latency of **17 ms** (P95: 26 ms) and total LLM spend of **\$0.0000** (\$0.0000/conversion). Compliance guardrails enforced **2 opt-out(s)** with zero post-opt-out leakage and logged **19 audit event(s)** for continuous review.
 
 ## 2. Sales Funnel & Conversion Metrics
 | Metric | Value |
 |---|---|
-| Total Leads Ingested | 8 |
-| Engaged Leads | 6 |
-| Qualified Leads (Score >= 65) | 7 (87.5%) |
-| Conversions (Demos / Pilots Booked) | 3 (37.5%) |
-| Estimated Booked Pipeline ACV | ₹18,042,000 |
+| Total Leads Ingested | 9 |
+| Engaged Leads | 7 |
+| Qualified Leads (Score >= 65) | 8 (88.9%) |
+| Conversions (Demos / Pilots Booked) | 4 (44.4%) |
+| Estimated Booked Pipeline ACV | ₹23,989,200 |
 | Lost / Disqualified Leads | 0 |
 | Opted-Out (DND Enforced) | 2 |
 
 ## 3. Product-Level Demand & Customer Objections
 - **Product Demand:** Voice AI Engine (3), Legal & ODR Suite (1), Aayudh Strategy Engine (1)
-- **Customer Intents:** Integration & Go-Live Inquiry (1), Early Exploration (Undecided) (2), Competitor Evaluation (1), Demo / Pilot Booking (3), Discount Negotiation (>10%) (1), Compliance & InfoSec Inquiry (1), Product Discovery (1), Pricing & ROI Inquiry (1), Opt-Out / Do Not Contact (1)
+- **Customer Intents:** Integration & Go-Live Inquiry (1), Pricing & ROI Inquiry (2), Demo / Pilot Booking (5), Booking Management (2), Early Exploration (Undecided) (2), Competitor Evaluation (1), Discount Negotiation (>10%) (1), Compliance & InfoSec Inquiry (1), Product Discovery (1), Opt-Out / Do Not Contact (1)
 - **Top Objections:** Pricing & Budget (1), RBI Compliance & Security (1), Above-Cap Discount Demand (1), IT & LMS Integration (1)
 - **Lost / Non-Conversion Reasons:** Opted Out / Do Not Contact (2)
 
 ## 4. AI Performance, Latency & Unit Cost
 | Metric | Value |
 |---|---|
-| Total AI Turns | 13 |
-| Average / P95 Latency | 14 ms / 25 ms |
+| Total AI Turns | 18 |
+| Average / P95 Latency | 17 ms / 26 ms |
 | Tokens (Prompt / Completion) | 0 / 0 |
 | Total AI Spend | \$0.00000 |
 | Cost per Interaction / Conversion | \$0.00000 / \$0.00000 |
 | Fallback Recoveries Triggered | 1 |
-| Model Usage Mix | {"calendar-booking-tool": 1, "compliance-guardrail-direct": 2, "resilient-fallback-v1": 10} |
+| Model Usage Mix | {"calendar-booking-tool": 1, "compliance-guardrail-direct": 2, "resilient-fallback-v1": 15} |
 
 ## 5. Patterns, Root-Cause Problems & Recommended Actions
 - **[Objection Trend]** Top recurring buyer objection is 'Pricing & Budget' (1 account(s)). -> *Action:* Lead earlier with the ₹75,000 Champion-Challenger Pilot (credited on annual sign-up) and side-by-side BPO savings calculator.
@@ -53,4 +53,5 @@ Operationally, the agent handled **13 turns** at an average latency of **14 ms**
 | Siddharth Malhotra | CapitalEdge Finance | Qualified | Qualified — High Intent | 72 | Siddharth Malhotra (CapitalEdge Finance, NBFC) / Vol: 120000 accts / Buckets: 31-90 DPD / Products: TBD / Last intent: unauthorized_discount_request (neutral) / Stage: qualified. |
 | Ananya Iyer | KreditPulse Fintech | Converted | 30-Day Pilot Scheduled | 90 | Ananya Iyer (KreditPulse Fintech, Fintech) / Vol: 80000 accts / Buckets: 0-30 DPD, 31-90 DPD / Products: TBD / Last intent: booking_conversion (positive) / Stage: converted. |
 | Rohan Deshmukh | ShreeFin NBFC | Qualified | Qualified — High Intent | 83 | Rohan Deshmukh (ShreeFin NBFC, NBFC) / Vol: 45000 accts / Buckets: 0-30 DPD / Products: voice_ai / Last intent: undecided_exploration (positive) / Stage: qualified. |
+| Kamran Test | NIT Lending Lab | Converted | Demo Scheduled | 90 | Kamran Test (NIT Lending Lab, NBFC) / Vol: 40000 accts / Buckets: TBD / Products: TBD / Last intent: booking_management (neutral) / Stage: converted. |
 | Aditi Sharma | FinCrest NBFC | Opted Out (DND) | Do Not Contact | 90 | No interaction yet. |

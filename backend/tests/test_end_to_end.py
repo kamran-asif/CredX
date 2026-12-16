@@ -132,3 +132,13 @@ def test_natural_phrasing_demo_booking():
     assert res["intent"] == "booking_conversion"
     assert res["stage"] == "converted"
     assert "booked" in res["reply"].lower() or "confirmed" in res["reply"].lower()
+
+    # Follow-up specific question: "i want to adjust time and all so how can i"
+    how_res = client.post("/api/chat", json={"lead_id": lid, "message": "i want to adjust time and all so how can i"}).json()
+    assert how_res["intent"] == "booking_management"
+    assert "book slot / callback" in how_res["reply"].lower() or "preferred day/time" in how_res["reply"].lower()
+
+    # Actual reschedule + colleague invite in chat
+    upd_res = client.post("/api/chat", json={"lead_id": lid, "message": "move it to Friday at 3:30 PM IST and invite cto@nit.ac.in"}).json()
+    assert "friday" in upd_res["reply"].lower()
+    assert "cto@nit.ac.in" in upd_res["reply"].lower()

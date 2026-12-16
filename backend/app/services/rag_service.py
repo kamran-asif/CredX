@@ -171,7 +171,7 @@ class KnowledgeBaseRAG:
 
     def _ensure_openai_embeddings(self) -> bool:
         settings = get_settings()
-        if not settings.has_openai_key or fault_config.simulate_llm_failure or fault_config.force_fallback_mode:
+        if not settings.has_native_openai_embeddings or fault_config.simulate_llm_failure or fault_config.force_fallback_mode:
             return False
         if self.embeddings is not None:
             return True

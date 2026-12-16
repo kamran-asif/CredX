@@ -290,9 +290,10 @@ def generate_daily_management_report(db: Session, deliver: bool = True) -> Dict[
     settings = get_settings()
 
     executive_narrative = None
-    if settings.has_openai_key and not fault_config.simulate_llm_failure and not fault_config.force_fallback_mode:
+    if settings.has_llm_key and not fault_config.simulate_llm_failure and not fault_config.force_fallback_mode:
         try:
-            client = OpenAI(api_key=settings.openai_api_key, timeout=20.0)
+            api_key, base_url, _, complex_model = settings.resolve_llm_client_config()
+            client = OpenAI(api_key=api_key, base_url=base_url, timeout=20.0)
             prompt = (
                 "You are a VP of Revenue Operations at CredResolve. Based on the JSON sales telemetry below, "
                 "write a crisp 3-paragraph executive summary highlighting: (1) funnel performance & revenue velocity, "
