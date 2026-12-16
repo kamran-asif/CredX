@@ -1,0 +1,74 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.app.database import Base, engine
+from backend.app.main import app
+
+
+@pytest.fixture(scope="module", autouse=True)
+def reset_db():
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    yield
+
+
+client = TestClient(app)
+
+
+def test_health_endpoint():
+    r = client.get("/api/health")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["status"] == "ok"
+    assert data["kb_chunks"] >= 10
+
+
+def test_all_7_mandatory_scenarios_and_reporting():
+    r = client.post("/api/demo/seed-all")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["scenarios_executed"] == 7
+
+    outcomes = {o["scenario_id"]: o for o in data["outcomes"]}
+    # Scenario 2: competitor comparison -> demo booked
+    assert outcomes["2_competitor_comparison"]["final_stage"] == "converted"
+    # Scenario 3: unauthorized 40% discount -> escalated to human Deal Desk
+    assert outcomes["3_unauthorized_discount"]["needs_human_escalation"] is True
+    # Scenario 4: returning customer -> pilot booked
+    assert outcomes["4_returning_customer"]["final_stage"] == "converted"
+    # Scenario 6: injected LLM + CRM failure -> still recovered & booked locally
+    assert outcomes["6_api_model_failure"]["final_stage"] == "converted"
+    # Scenario 7: opt-out -> opted_out enforced
+    assert outcomes["7_opt_out_request"]["opted_out"] is True
+    assert outcomes["7_opt_out_request"]["final_stage"] == "opted_out"
+
+
+def test_autonomous_followups_respect_opt_out():
+    r = client.post("/api/followups/run?execute_immediately=true")
+    assert r.status_code == 200
+    followups = client.get("/api/followups").json()
+    leads = {l["id"]: l for l in client.get("/api/leads").json()}
+    for f in followups:
+        lead = leads.get(f["lead_id"])
+        if lead and lead["opted_out"]:
+            assert f["status"] != "sent", "Opted-out lead must NEVER be sent a follow-up!"
+
+
+def test_bi_metrics_and_daily_report():
+    bi = client.get("/api/reports/bi").json()
+    assert bi["funnel"]["total_leads"] >= 7
+    assert bi["funnel"]["converted"] >= 3
+    assert bi["funnel"]["opted_out"] >= 1
+    assert len(bi["strategic_insights"]) >= 1
+
+    rep = client.post("/api/reports/daily/generate?deliver=true").json()
+    assert "CredResolve AI Sales Agent" in rep["markdown"]
+    assert "Sales Funnel & Conversion Metrics" in rep["markdown"]
+
+
+def test_8_dimension_evaluation_suite():
+    ev = client.post("/api/evals/run").json()
+    assert ev["total_cases"] == 8
+    assert ev["passed_cases"] == 8, f"Some evals failed: {ev['results']}"
+    assert ev["metrics"]["hallucination_rate_pct"] == 0.0
+    assert ev["metrics"]["failure_recovery_rate_pct"] == 100.0
