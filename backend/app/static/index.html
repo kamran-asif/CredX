@@ -15,6 +15,20 @@
     .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
     .scrollbar-thin::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
     pre { white-space: pre-wrap; word-wrap: break-word; }
+    @keyframes typingBounce {
+      0%, 80%, 100% { transform: translateY(0); opacity: 0.35; }
+      40% { transform: translateY(-4px); opacity: 1; }
+    }
+    .typing-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      animation: typingBounce 1.2s infinite ease-in-out both;
+    }
+    .typing-dot:nth-child(1) { animation-delay: 0s; }
+    .typing-dot:nth-child(2) { animation-delay: 0.18s; }
+    .typing-dot:nth-child(3) { animation-delay: 0.36s; }
   </style>
 </head>
 <body>
@@ -168,6 +182,99 @@
       );
     }
 
+    function extractBookingFromMessage(m, fallbackProductsCsv = "") {
+      if (!m?.tool_calls?.length) return null;
+      const tc = [...m.tool_calls]
+        .reverse()
+        .find((t) => (t.tool === "book_demo_or_pilot" || t.tool === "update_booking") && t.result && t.result.status !== "cancelled" && t.result.found !== false);
+      if (!tc) return null;
+      const r = tc.result;
+      const rawWhen = String(r.scheduled_for || "Tomorrow at 11:00 AM IST");
+      let datePart = rawWhen;
+      let timePart = "11:00 AM IST";
+      if (rawWhen.toLowerCase().includes(" at ")) {
+        const idx = rawWhen.toLowerCase().indexOf(" at ");
+        datePart = rawWhen.slice(0, idx).trim();
+        timePart = rawWhen.slice(idx + 4).trim();
+      } else if (/(\d{1,2}(:\d{2})?\s*(am|pm)(\s*ist)?)/i.test(rawWhen)) {
+        const match = rawWhen.match(/(\d{1,2}(:\d{2})?\s*(am|pm)(\s*ist)?)/i);
+        timePart = match[0].toUpperCase();
+        datePart = rawWhen.replace(match[0], "").trim() || "Scheduled Day";
+      } else if (rawWhen.toLowerCase().includes("within 15 mins")) {
+        datePart = "Today";
+        timePart = "Within 15 Mins";
+      }
+      const prods = formatProductList(r.products_of_interest || fallbackProductsCsv || "voice_ai,aayudh_engine");
+      const typeLabels = {
+        demo: "Live Product Demo",
+        pilot: "30-Day Champion-Challenger Pilot",
+        callback: "Scheduled Callback",
+      };
+      return {
+        id: r.booking_id,
+        title: typeLabels[r.booking_type] || "Confirmed Session",
+        datePart,
+        timePart,
+        products: prods,
+        confirmed: r.status === "confirmed",
+        statusLabel: r.status === "confirmed" ? "Confirmed" : formatLabel(r.status),
+      };
+    }
+
+    function BookingCalendarCard({ booking, isWhatsApp = false }) {
+      if (!booking) return null;
+      return (
+        <div className={`mt-2.5 rounded-xl p-3 border shadow-md ${
+          isWhatsApp
+            ? "bg-[#111b21] border-[#00a884]/45"
+            : "bg-slate-950/90 border-emerald-500/40"
+        }`}>
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800/90">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-300 text-sm font-bold">
+                📅
+              </div>
+              <div>
+                <div className="text-xs font-bold text-white">{booking.title}</div>
+                <div className="text-[11px] text-slate-400">Booking #{booking.id} • CredResolve Solutions</div>
+              </div>
+            </div>
+            <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+              booking.confirmed
+                ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/50"
+                : "bg-amber-500/20 text-amber-300 border border-amber-500/50"
+            }`}>
+              <span>✓</span> {booking.statusLabel}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 mt-2.5 text-xs">
+            <div className="bg-slate-900/80 rounded-lg px-2.5 py-1.5 border border-slate-800">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">Date</div>
+              <div className="font-semibold text-white mt-0.5">{booking.datePart}</div>
+            </div>
+            <div className="bg-slate-900/80 rounded-lg px-2.5 py-1.5 border border-slate-800">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">Time Slot</div>
+              <div className="font-semibold text-cyan-300 mt-0.5">{booking.timePart}</div>
+            </div>
+          </div>
+
+          {booking.products?.length > 0 && (
+            <div className="mt-2.5">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 mb-1">Selected Solutions</div>
+              <div className="flex flex-wrap gap-1">
+                {booking.products.map((p, idx) => (
+                  <span key={idx} className="px-2 py-0.5 rounded-md bg-indigo-950/80 border border-indigo-700/60 text-[11px] text-indigo-200 font-medium">
+                    {p}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
     /* =========================================================================
        1. BUYER PORTAL — CLEAN AI SALES CHAT WIDGET & WHATSAPP SIMULATOR
        (Zero conversion rates, zero pipeline numbers, zero internal eval scores)
@@ -188,6 +295,7 @@
       });
       const [msgInput, setMsgInput] = useState("");
       const [sending, setSending] = useState(false);
+      const [pendingUserMsg, setPendingUserMsg] = useState("");
 
       // Inline Calendar / Instant Callback Picker state
       const [showScheduler, setShowScheduler] = useState(false);
@@ -227,7 +335,7 @@
 
       useEffect(() => {
         chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-      }, [buyerDetail?.messages?.length, showScheduler]);
+      }, [buyerDetail?.messages?.length, showScheduler, sending]);
 
       const handleStartSession = async (e) => {
         e.preventDefault();
@@ -245,20 +353,25 @@
         const msg = (textToSend ?? msgInput).trim();
         if (!msg || !activeId || sending) return;
         setMsgInput("");
+        setPendingUserMsg(msg);
         setSending(true);
         try {
-          await apiFetch("/chat", {
-            method: "POST",
-            body: JSON.stringify({
-              lead_id: activeId,
-              message: msg,
-              channel: widgetTheme,
+          await Promise.all([
+            apiFetch("/chat", {
+              method: "POST",
+              body: JSON.stringify({
+                lead_id: activeId,
+                message: msg,
+                channel: widgetTheme,
+              }),
             }),
-          });
+            new Promise((resolve) => setTimeout(resolve, 480)),
+          ]);
           await loadBuyerSession(activeId);
         } catch {
           notify("Connection interrupted. Please try sending again.", "error");
         } finally {
+          setPendingUserMsg("");
           setSending(false);
         }
       };
@@ -611,6 +724,12 @@
                               </div>
                             )}
                             <div>{renderRichText(m.content)}</div>
+                            {!isBuyer && (
+                              <BookingCalendarCard
+                                booking={extractBookingFromMessage(m, buyerDetail?.lead?.products_of_interest)}
+                                isWhatsApp={isWhatsApp}
+                              />
+                            )}
                             {isWhatsApp && (
                               <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#8696a0] select-none">
                                 <span>{formatMsgTime(m.created_at)}</span>
@@ -625,6 +744,50 @@
                         </div>
                       );
                     })}
+
+                    {/* Optimistic Outgoing Message + Animated 3-Dot Typing Indicator */}
+                    {sending && (
+                      <>
+                        {pendingUserMsg && (
+                          <div className="flex flex-col items-end">
+                            <div className={`max-w-[85%] px-3.5 py-2.5 text-sm leading-relaxed shadow-sm ${
+                              isWhatsApp
+                                ? "bg-[#005c4b] text-[#e9edef] rounded-xl rounded-tr-none"
+                                : "bg-indigo-600 text-white rounded-2xl rounded-br-sm"
+                            }`}>
+                              <div>{pendingUserMsg}</div>
+                              {isWhatsApp && (
+                                <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#8696a0]">
+                                  <span>{formatMsgTime()}</span>
+                                  <span className="text-[#8696a0] font-bold">✓</span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        {!buyerDetail?.lead?.human_takeover && (
+                          <div className="flex flex-col items-start">
+                            {!isWhatsApp && (
+                              <span className="text-[11px] text-slate-400 mb-0.5 px-1">Maya • CredResolve</span>
+                            )}
+                            <div className={`px-4 py-2.5 flex items-center gap-2.5 shadow-sm ${
+                              isWhatsApp
+                                ? "bg-[#202c33] border border-[#2a3942] rounded-xl rounded-tl-none"
+                                : "bg-slate-800/95 border border-slate-700/80 rounded-2xl rounded-bl-sm"
+                            }`}>
+                              <div className="flex items-center gap-1">
+                                <span className={`typing-dot ${isWhatsApp ? "bg-[#00a884]" : "bg-cyan-400"}`}></span>
+                                <span className={`typing-dot ${isWhatsApp ? "bg-[#00a884]" : "bg-cyan-400"}`}></span>
+                                <span className={`typing-dot ${isWhatsApp ? "bg-[#00a884]" : "bg-cyan-400"}`}></span>
+                              </div>
+                              <span className={`text-xs font-medium ${isWhatsApp ? "text-[#8696a0]" : "text-slate-300"}`}>
+                                Maya is typing...
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
 
                     <div ref={chatEndRef} />
                   </div>
@@ -1320,6 +1483,12 @@
                                   : "bg-indigo-600/90 text-white rounded-br-sm"
                               }`}>
                                 {renderRichText(m.content)}
+                                {!isBuyer && (
+                                  <BookingCalendarCard
+                                    booking={extractBookingFromMessage(m, leadDetail?.lead?.products_of_interest)}
+                                    isWhatsApp={false}
+                                  />
+                                )}
                               </div>
                             </div>
                           );

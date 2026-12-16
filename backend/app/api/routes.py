@@ -443,11 +443,12 @@ def book_slot_from_widget(lead_id: int, payload: DirectSlotBookingRequest, db: S
         role="assistant",
         sender_label="Maya AI",
         content=(
-            f"Your **{b_label}** is confirmed for **{res['scheduled_for']}** (Reference #{res['booking_id']}). "
+            f"Your **{b_label}** is confirmed for **{res['scheduled_for']}**. "
             f"Our Solutions team will send the calendar invite to {lead.email or 'your contact details'} shortly."
         ),
         intent="booking_conversion",
         model_used="calendar-booking-tool",
+        tool_calls_json=json.dumps([{"tool": "book_demo_or_pilot", "result": res}]),
     ))
     db.commit()
     return res

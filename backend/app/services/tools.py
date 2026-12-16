@@ -167,6 +167,7 @@ def tool_book_demo_or_pilot(
         "booking_id": booking.id,
         "booking_type": booking.booking_type,
         "scheduled_for": booking.scheduled_for,
+        "products_of_interest": booking.products_of_interest,
         "status": booking.status,
         "crm_fallback_queued": crm_degraded,
         "estimated_acv_inr": est_acv,
@@ -284,6 +285,7 @@ def tool_update_booking(
         "booking_id": booking.id,
         "booking_type": booking.booking_type,
         "scheduled_for": booking.scheduled_for,
+        "products_of_interest": booking.products_of_interest,
         "notes": booking.notes,
         "status": booking.status,
     }

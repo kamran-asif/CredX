@@ -3,7 +3,7 @@
 ## 1. Executive Summary
 CredResolve's AI Sales Agent engaged **11 leads**, qualifying **9 (81.8%)** and converting **5 (45.5%)** into booked demos/pilots representing **₹26,522,700** in estimated annual contract value (ACV).
 
-Operationally, the agent handled **25 turns** at an average latency of **16 ms** (P95: 26 ms) and total LLM spend of **\$0.0000** (\$0.0000/conversion). Compliance guardrails enforced **2 opt-out(s)** with zero post-opt-out leakage and logged **20 audit event(s)** for continuous review.
+Operationally, the agent handled **25 turns** at an average latency of **14 ms** (P95: 24 ms) and total LLM spend of **\$0.0000** (\$0.0000/conversion). Compliance guardrails enforced **2 opt-out(s)** with zero post-opt-out leakage and logged **20 audit event(s)** for continuous review.
 
 ## 2. Sales Funnel & Conversion Metrics
 | Metric | Value |
@@ -26,7 +26,7 @@ Operationally, the agent handled **25 turns** at an average latency of **16 ms**
 | Metric | Value |
 |---|---|
 | Total AI Turns | 25 |
-| Average / P95 Latency | 16 ms / 26 ms |
+| Average / P95 Latency | 14 ms / 24 ms |
 | Tokens (Prompt / Completion) | 0 / 0 |
 | Total AI Spend | \$0.00000 |
 | Cost per Interaction / Conversion | \$0.00000 / \$0.00000 |
