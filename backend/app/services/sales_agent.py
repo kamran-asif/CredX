@@ -406,6 +406,21 @@ def _resilient_fallback_reply(
             guardrails,
         )
 
+    # Side-by-side CredResolve module comparison (e.g. "Compare Voice AI vs Field OS")
+    msg_low = user_message.lower()
+    if any(k in msg_low for k in ["compare", " vs ", "versus", "difference between"]) and "voice" in msg_low and "field" in msg_low:
+        kb_res = tool_search_knowledge_base("Voice AI Engine Field Collection OS Aayudh routing", top_k=3)
+        tool_calls_log.append({"tool": "search_knowledge_base", "result": kb_res})
+        return (
+            f"Here is how **CredResolve Voice AI** and **Field Collection OS** compare — and how most lenders combine them:\n\n"
+            f"- **Voice AI Engine (1–90 DPD):** Automated conversational calls in Hindi, Hinglish, English & 6+ regional languages with sub-800ms latency. Ideal for high-volume bounce-day spikes, capturing Promise-to-Pay (PTP) dates, and sending instant UPI links at ~60% lower cost than telecallers.\n"
+            f"- **Field Collection OS (61–90+ DPD):** Multi-lingual mobile app for on-ground recovery officers with smart beat planning, mandatory GPS-verified visit logs, and digital UPI/cash receipting (+35% productive visits/day, zero cash leakage).\n"
+            f"- **Better Together (Aayudh Engine):** Resolves self-cure & early-bucket accounts via Voice AI first, and dispatches Field OS agents only on high-risk or broken-PTP accounts.\n\n"
+            f"Are you looking primarily at automating **1–60 DPD calling**, **60+ DPD field recovery**, or both?",
+            tool_calls_log,
+            guardrails,
+        )
+
     # Use top retrieved RAG chunk dynamically when the user asks a specific product/feature question!
     top_chunk = rag_chunks[0] if rag_chunks else None
     if top_chunk and top_chunk.get("score", 0) >= 0.12:
@@ -444,8 +459,7 @@ def _resilient_fallback_reply(
                 guardrails,
             )
 
-    # Specific direct Q&A topics (languages, bounce spikes, pilot details) before generic discovery
-    msg_low = user_message.lower()
+    # Specific direct Q&A topics (languages, bounce spikes) before generic discovery
     if any(k in msg_low for k in ["language", "hindi", "hinglish", "regional", "tamil", "telugu", "marathi", "bengali", "kannada"]):
         return (
             f"CredResolve's Voice AI and Digital Nudges support **Hindi, English, Hinglish, Marathi, Tamil, Telugu, Kannada, and Bengali** (plus 12+ localized digital reminder templates), switching languages dynamically mid-call with sub-800ms latency.",

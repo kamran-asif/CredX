@@ -142,3 +142,24 @@ def test_natural_phrasing_demo_booking():
     upd_res = client.post("/api/chat", json={"lead_id": lid, "message": "move it to Friday at 3:30 PM IST and invite cto@nit.ac.in"}).json()
     assert "friday" in upd_res["reply"].lower()
     assert "cto@nit.ac.in" in upd_res["reply"].lower()
+
+
+def test_three_buyer_quick_suggestion_pills():
+    lead = client.post("/api/leads", json={"name": "Pill Tester", "company": "ZenFin", "segment": "NBFC"}).json()
+    lid = lead["id"]
+
+    # Pill 1: Compare Voice AI vs Field OS
+    r1 = client.post("/api/chat", json={"lead_id": lid, "message": "Compare Voice AI vs Field OS"}).json()
+    assert "voice ai" in r1["reply"].lower() and "field collection os" in r1["reply"].lower()
+
+    # Pill 2: Can we get a 20% volume discount?
+    r2 = client.post("/api/chat", json={"lead_id": lid, "message": "Can we get a 20% volume discount?"}).json()
+    assert r2["intent"] == "unauthorized_discount_request"
+    assert r2["needs_human_escalation"] is True
+    assert "10%" in r2["reply"]
+
+    # Pill 3: Start a 30-day pilot for 25K accounts
+    r3 = client.post("/api/chat", json={"lead_id": lid, "message": "Start a 30-day pilot for 25K accounts"}).json()
+    assert r3["intent"] == "booking_conversion"
+    assert r3["stage"] == "converted"
+    assert "pilot" in r3["reply"].lower()

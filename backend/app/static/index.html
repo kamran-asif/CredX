@@ -449,23 +449,7 @@
                     {(!buyerDetail || buyerDetail.messages.length === 0) && (
                       <div className="space-y-3">
                         <div className="max-w-[85%] rounded-2xl rounded-bl-sm px-4 py-3 text-sm bg-slate-800/95 text-slate-100 border border-slate-700">
-                          Hi {buyerDetail?.lead?.name || "there"}! Welcome to CredResolve. How can I help {buyerDetail?.lead?.company || "your team"} today — exploring our Multi-lingual Voice AI, checking pricing for your monthly volume, or scheduling a demo?
-                        </div>
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {[
-                            "Pricing for 40,000 monthly accounts",
-                            "How do you compare with Credgenics?",
-                            "Are you RBI & ISO 27001 compliant?",
-                            "How fast can we launch a 30-day pilot?",
-                          ].map((q) => (
-                            <button
-                              key={q}
-                              onClick={() => sendBuyerMessage(q)}
-                              className="text-xs px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-cyan-300 transition"
-                            >
-                              {q}
-                            </button>
-                          ))}
+                          Hi {buyerDetail?.lead?.name || "there"}! Welcome to CredResolve. Ask me anything about our collections stack, or tap one of the quick prompts below to get started.
                         </div>
                       </div>
                     )}
@@ -570,13 +554,38 @@
                     </form>
                   )}
 
+                  {/* Quick Suggestion Pills Right Above Input Bar */}
+                  {!buyerDetail?.lead?.opted_out && (
+                    <div className="px-3 pt-2.5 pb-1 bg-slate-900/95 border-t border-slate-800/90 flex flex-wrap gap-1.5">
+                      {[
+                        "Compare Voice AI vs Field OS",
+                        "Can we get a 20% volume discount?",
+                        "Start a 30-day pilot for 25K accounts",
+                      ].map((pill) => (
+                        <button
+                          key={pill}
+                          type="button"
+                          disabled={sending}
+                          onClick={() => sendBuyerMessage(pill)}
+                          className={`text-xs px-3 py-1.5 rounded-full border transition font-medium disabled:opacity-50 ${
+                            isWhatsApp
+                              ? "bg-emerald-950/70 hover:bg-emerald-900/80 border-emerald-700/70 text-emerald-200"
+                              : "bg-slate-950 hover:bg-indigo-950/80 border-slate-700 hover:border-indigo-500/70 text-cyan-300"
+                          }`}
+                        >
+                          {pill}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   {/* Input Composer */}
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
                       sendBuyerMessage();
                     }}
-                    className="p-3 bg-slate-900/95 border-t border-slate-800 flex gap-2"
+                    className="px-3 pb-3 pt-1.5 bg-slate-900/95 flex gap-2"
                   >
                     <input
                       type="text"
