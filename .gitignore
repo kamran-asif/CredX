@@ -22,3 +22,4 @@ frontend/.vite/
 *.log
 .DS_Store
 Thumbs.db
+reports/daily_management_report_*.md

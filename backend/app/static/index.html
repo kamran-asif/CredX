@@ -968,9 +968,33 @@
        ========================================================================= */
     function App() {
       const [portalMode, setPortalMode] = useState(() => {
+        const path = window.location.pathname;
         const params = new URLSearchParams(window.location.search);
-        return params.get("view") === "buyer" ? "buyer" : "admin";
+        if (path === "/console" || params.get("view") === "admin") return "admin";
+        if (params.get("view") === "buyer") return "buyer";
+        return path === "/console" ? "admin" : "buyer";
       });
+
+      const switchPortal = (nextMode) => {
+        setPortalMode(nextMode);
+        const targetUrl = nextMode === "admin" ? "/console" : "/";
+        if (window.location.pathname + window.location.search !== targetUrl) {
+          window.history.pushState({ portalMode: nextMode }, "", targetUrl);
+        }
+      };
+
+      useEffect(() => {
+        // Normalize stale ?view=buyer or ?view=admin query strings cleanly in the address bar
+        const desiredUrl = portalMode === "admin" ? "/console" : "/";
+        if (window.location.pathname + window.location.search !== desiredUrl) {
+          window.history.replaceState({ portalMode }, "", desiredUrl);
+        }
+        const onPop = () => {
+          setPortalMode(window.location.pathname === "/console" ? "admin" : "buyer");
+        };
+        window.addEventListener("popstate", onPop);
+        return () => window.removeEventListener("popstate", onPop);
+      }, [portalMode]);
       // Evaluator / Engineer Mode Toggle: OFF by default!
       const [evaluatorMode, setEvaluatorMode] = useState(false);
 
@@ -1119,24 +1143,15 @@
 
       const handleInboxSubmit = async (e) => {
         e.preventDefault();
-        if (!composerInput.trim() || !selectedLeadId || sending) return;
+        if (!composerInput.trim() || !selectedLeadId || sending || !leadDetail?.lead?.human_takeover) return;
         const msg = composerInput.trim();
         setComposerInput("");
         setSending(true);
         try {
-          if (leadDetail?.lead?.human_takeover) {
-            // Human Sales Rep sending direct message to buyer
-            await apiFetch(`/leads/${selectedLeadId}/human-reply`, {
-              method: "POST",
-              body: JSON.stringify({ message: msg, ae_name: "Rahul Sharma (Senior AE)" }),
-            });
-          } else {
-            // Simulate inbound prospect message to Maya AI
-            await apiFetch("/chat", {
-              method: "POST",
-              body: JSON.stringify({ lead_id: selectedLeadId, message: msg, channel }),
-            });
-          }
+          await apiFetch(`/leads/${selectedLeadId}/human-reply`, {
+            method: "POST",
+            body: JSON.stringify({ message: msg, ae_name: "Rahul Sharma (Senior AE)" }),
+          });
           await Promise.all([loadLeadDetail(selectedLeadId), loadLeads()]);
           setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
         } catch {
@@ -1277,31 +1292,36 @@
             </div>
 
             <div className="flex items-center gap-3 flex-wrap">
-              {/* Portal Switcher: Buyer Widget vs Internal Sales/Admin CRM */}
-              <div className="bg-slate-900 p-1 rounded-lg border border-slate-700 flex text-xs">
-                <button
-                  onClick={() => setPortalMode("buyer")}
-                  className={`px-3 py-1 rounded-md font-semibold transition ${
-                    portalMode === "buyer" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  Buyer Chat Widget
-                </button>
-                <button
-                  onClick={() => setPortalMode("admin")}
-                  className={`px-3 py-1 rounded-md font-semibold transition ${
-                    portalMode === "admin" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  Sales &amp; Admin Console
-                </button>
-              </div>
-
-              {/* Evaluator / Engineer Toggle (Only in Admin Console, OFF by default) */}
-              {portalMode === "admin" && (
+              {portalMode === "buyer" ? (
                 <>
+                  <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-slate-400">
+                    RBI Compliant • ISO 27001 • SOC 2
+                  </span>
+                  <button
+                    onClick={() => switchPortal("admin")}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-300 hover:text-white transition"
+                  >
+                    Team Workspace Login →
+                  </button>
+                </>
+              ) : (
+                <>
+                  <a
+                    href="/"
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={(e) => {
+                      if (!e.ctrlKey && !e.metaKey) {
+                        e.preventDefault();
+                        switchPortal("buyer");
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-300 hover:text-white transition"
+                  >
+                    ← Buyer Website
+                  </a>
                   <label className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer select-none text-xs">
-                    <span className="text-slate-300 font-medium">Evaluator / Engineer Mode</span>
+                    <span className="text-slate-300 font-medium">Evaluator Mode</span>
                     <button
                       type="button"
                       onClick={() => setEvaluatorMode(!evaluatorMode)}
@@ -1511,31 +1531,40 @@
                         <div ref={chatEndRef} />
                       </div>
 
-                      <form onSubmit={handleInboxSubmit} className="p-3 border-t border-slate-800 flex gap-2 items-center">
-                        <input
-                          type="text"
-                          value={composerInput}
-                          onChange={(e) => setComposerInput(e.target.value)}
-                          disabled={!selectedLeadId || sending}
-                          placeholder={
-                            leadDetail?.lead?.human_takeover
-                              ? "Reply directly to buyer as Rahul Sharma (Senior AE)..."
-                              : "Simulate inbound buyer message (or open Buyer Chat Widget tab)..."
-                          }
-                          className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
-                        />
-                        <button
-                          type="submit"
-                          disabled={!selectedLeadId || sending}
-                          className={`px-4 py-2 rounded-lg text-xs font-semibold text-white whitespace-nowrap ${
-                            leadDetail?.lead?.human_takeover
-                              ? "bg-amber-600 hover:bg-amber-500"
-                              : "bg-indigo-600 hover:bg-indigo-500"
-                          }`}
-                        >
-                          {leadDetail?.lead?.human_takeover ? "Send as AE" : "Send"}
-                        </button>
-                      </form>
+                      {leadDetail?.lead?.human_takeover ? (
+                        <form onSubmit={handleInboxSubmit} className="p-3 border-t border-slate-800 flex gap-2 items-center bg-amber-950/20">
+                          <input
+                            type="text"
+                            value={composerInput}
+                            onChange={(e) => setComposerInput(e.target.value)}
+                            disabled={!selectedLeadId || sending}
+                            placeholder="Reply to prospect as Rahul Sharma (Senior AE)..."
+                            className="flex-1 bg-slate-900 border border-amber-500/50 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!selectedLeadId || sending}
+                            className="px-4 py-2 rounded-lg text-xs font-semibold text-white whitespace-nowrap bg-amber-600 hover:bg-amber-500 shadow"
+                          >
+                            {sending ? "Sending..." : "Send as AE"}
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="p-3 border-t border-slate-800 bg-slate-900/60 flex items-center justify-between gap-3">
+                          <span className="text-xs text-slate-400">
+                            Maya AI is actively handling this thread. Take over the conversation to reply manually as an Account Executive.
+                          </span>
+                          {leadDetail && (
+                            <button
+                              type="button"
+                              onClick={handleToggleTakeover}
+                              className="px-3.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600 border border-amber-500/50 text-amber-200 hover:text-white text-xs font-semibold whitespace-nowrap transition"
+                            >
+                              Take Over to Reply
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Right: Deal Context & Qualification */}

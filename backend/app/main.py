@@ -64,7 +64,8 @@ if STATIC_DIR.exists():
 
 
 @app.get("/")
-def serve_root():
+@app.get("/console")
+def serve_spa():
     index_file = STATIC_DIR / "index.html"
     if index_file.exists():
         return FileResponse(str(index_file))
