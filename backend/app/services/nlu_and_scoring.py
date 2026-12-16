@@ -95,7 +95,7 @@ def _extract_products(text: str) -> List[str]:
     return prods
 
 
-def analyze_message(message: str, lead: Lead) -> Dict[str, Any]:
+def analyze_message(message: str, lead: Lead, last_assistant_message: str = "") -> Dict[str, Any]:
     """
     Fast, zero-failure NLU extractor for intent, sentiment, entities, objections,
     opt-out signals, and contradictions against the lead's stored profile.
@@ -138,18 +138,40 @@ def analyze_message(message: str, lead: Lead) -> Dict[str, Any]:
         contradictions.append("Commercial conflict: requested immediate Enterprise rollout while stating zero budget.")
 
     # 6. Intent classification
+    last_bot_lower = (last_assistant_message or "").lower()
+    bot_just_offered_slot = any(
+        p in last_bot_lower
+        for p in [
+            "shall i book",
+            "lock in a",
+            "book a 20-minute",
+            "tomorrow at 11:00 am",
+        ]
+    )
+
+    is_explicit_booking = bool(
+        re.search(r"\b(book|schedule|reserve|confirm|lock|set\s*up|arrange)\b.*\b(demo|pilot|slot|meeting|session|it|now|call)\b", t)
+        or re.search(r"\b(demo|pilot)\b.*\b(book|schedule|reserve|confirm|please|now|tomorrow|monday|tuesday|wednesday|thursday|friday)\b", t)
+        or re.search(r"\b(want|need|like|let'?s\s+do|go\s+ahead\s+with|start)\s+(?:a\s+|the\s+|to\s+)?(live\s+)?(demo|pilot|30-day\s+pilot)\b", t)
+        or re.fullmatch(r"(?:yes\s*,?\s*)?(?:please\s+)?(?:book(?:\s+it)?|book\s+demo|demo\s+please|start\s+pilot|book\s+pilot)[!.?,\s]*", t)
+        or any(k in t for k in ["tomorrow at", "tuesday at", "wednesday at", "thursday at", "friday at", "monday at"])
+    )
+    is_affirmative = bool(
+        re.fullmatch(r"(yes|yeah|yep|sure|ok|okay|sounds good|go ahead|please do|yes please|book it|do it|confirm)[!.?,\s]*", t)
+    )
+
     if opt_out:
         intent = "opt_out"
     elif re.search(r"\b(opt[\s-]?in|re-?subscribe|unblock|resume chat)\b", t):
         intent = "opt_in_resume"
-    elif re.fullmatch(r"(hi|hello|hey|good morning|good afternoon|good evening|namaste)[!.?,\s]*", t):
-        intent = "greeting"
-    elif re.fullmatch(r"(yes|yeah|yep|sure|ok|okay|sounds good|go ahead|tell me more|please do|let'?s see)[!.?,\s]*", t):
-        intent = "affirmative_followup"
     elif requested_discount is not None and requested_discount > 10.0:
         intent = "unauthorized_discount_request"
-    elif any(k in t for k in ["book a demo", "schedule a demo", "let's do a demo", "book demo", "start pilot", "start the pilot", "sign up for pilot", "go ahead with pilot", "confirm demo", "confirm pilot", "tomorrow at", "tuesday at", "wednesday at", "thursday at", "friday at", "monday at"]):
+    elif is_explicit_booking or (bot_just_offered_slot and is_affirmative):
         intent = "booking_conversion"
+    elif re.fullmatch(r"(hi|hello|hey|good morning|good afternoon|good evening|namaste)[!.?,\s]*", t):
+        intent = "greeting"
+    elif is_affirmative or re.fullmatch(r"(tell me more|let'?s see)[!.?,\s]*", t):
+        intent = "affirmative_followup"
     elif any(k in t for k in ["call me back", "callback", "next week", "later", "busy right now"]):
         intent = "callback_request"
     elif competitors:

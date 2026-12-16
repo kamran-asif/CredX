@@ -130,6 +130,17 @@
       return csv.split(",").map((s) => s.trim()).filter(Boolean).map(formatLabel);
     }
 
+    function renderRichText(text) {
+      if (!text) return null;
+      const parts = String(text).split(/(\*\*[^*]+\*\*)/g);
+      return parts.map((part, idx) => {
+        if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+          return <strong key={idx} className="font-semibold text-white">{part.slice(2, -2)}</strong>;
+        }
+        return <React.Fragment key={idx}>{part}</React.Fragment>;
+      });
+    }
+
     const STAGE_COLORS = {
       new: "bg-slate-800 text-slate-300 border border-slate-700",
       engaged: "bg-sky-950/80 text-sky-300 border border-sky-800",
@@ -488,76 +499,76 @@
                               ? "bg-amber-950/80 text-amber-100 border border-amber-700/80 rounded-bl-sm"
                               : "bg-slate-800/95 text-slate-100 border border-slate-700/80 rounded-bl-sm"
                           }`}>
-                            {m.content}
+                            {renderRichText(m.content)}
                           </div>
                         </div>
                       );
                     })}
 
-                    {/* Inline Instant Callback / Calendar Picker Card */}
-                    {showScheduler && !buyerDetail?.lead?.opted_out && (
-                      <form onSubmit={handleConfirmSlot} className="bg-slate-900/95 border border-indigo-500/60 rounded-xl p-4 space-y-3 shadow-lg">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-indigo-300 uppercase tracking-wider">
-                            Schedule Session or Instant Callback
-                          </span>
-                          <button type="button" onClick={() => setShowScheduler(false)} className="text-xs text-slate-400 hover:text-white">✕</button>
-                        </div>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {[
-                            ["demo", "Product Demo"],
-                            ["pilot", "30-Day Pilot"],
-                            ["callback", "Callback"],
-                          ].map(([id, lbl]) => (
-                            <button
-                              type="button"
-                              key={id}
-                              onClick={() => {
-                                setBookingType(id);
-                                if (id === "callback") setBookingSlot("Instant (Within 15 Mins)");
-                                else if (bookingSlot.startsWith("Instant")) setBookingSlot("11:00 AM IST");
-                              }}
-                              className={`py-1.5 rounded-lg text-xs font-semibold border ${
-                                bookingType === id
-                                  ? "bg-indigo-600 border-indigo-400 text-white"
-                                  : "bg-slate-950 border-slate-700 text-slate-300"
-                              }`}
-                            >
-                              {lbl}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <input
-                            type="date"
-                            value={bookingDate}
-                            onChange={(e) => setBookingDate(e.target.value)}
-                            className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                          />
-                          <select
-                            value={bookingSlot}
-                            onChange={(e) => setBookingSlot(e.target.value)}
-                            className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                          >
-                            {bookingType === "callback" && <option value="Instant (Within 15 Mins)">Instant (Within 15 Mins)</option>}
-                            <option value="10:30 AM IST">10:30 AM IST</option>
-                            <option value="11:00 AM IST">11:00 AM IST</option>
-                            <option value="02:30 PM IST">02:30 PM IST</option>
-                            <option value="04:30 PM IST">04:30 PM IST</option>
-                          </select>
-                        </div>
-                        <button
-                          type="submit"
-                          disabled={bookingBusy}
-                          className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
-                        >
-                          {bookingBusy ? "Confirming..." : "Confirm Booking"}
-                        </button>
-                      </form>
-                    )}
-
                     <div ref={chatEndRef} />
                   </div>
+
+                  {/* Pinned Inline Instant Callback / Calendar Picker Drawer */}
+                  {showScheduler && !buyerDetail?.lead?.opted_out && (
+                    <form onSubmit={handleConfirmSlot} className="mx-3 mb-2 bg-slate-900 border border-indigo-500/70 rounded-xl p-3.5 space-y-2.5 shadow-xl">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-indigo-300 uppercase tracking-wider">
+                          Schedule Session or Instant Callback
+                        </span>
+                        <button type="button" onClick={() => setShowScheduler(false)} className="text-xs text-slate-400 hover:text-white">✕</button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[
+                          ["demo", "Product Demo"],
+                          ["pilot", "30-Day Pilot"],
+                          ["callback", "Callback"],
+                        ].map(([id, lbl]) => (
+                          <button
+                            type="button"
+                            key={id}
+                            onClick={() => {
+                              setBookingType(id);
+                              if (id === "callback") setBookingSlot("Instant (Within 15 Mins)");
+                              else if (bookingSlot.startsWith("Instant")) setBookingSlot("11:00 AM IST");
+                            }}
+                            className={`py-1.5 rounded-lg text-xs font-semibold border ${
+                              bookingType === id
+                                ? "bg-indigo-600 border-indigo-400 text-white"
+                                : "bg-slate-950 border-slate-700 text-slate-300"
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="date"
+                          value={bookingDate}
+                          onChange={(e) => setBookingDate(e.target.value)}
+                          className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                        />
+                        <select
+                          value={bookingSlot}
+                          onChange={(e) => setBookingSlot(e.target.value)}
+                          className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                        >
+                          {bookingType === "callback" && <option value="Instant (Within 15 Mins)">Instant (Within 15 Mins)</option>}
+                          <option value="10:30 AM IST">10:30 AM IST</option>
+                          <option value="11:00 AM IST">11:00 AM IST</option>
+                          <option value="02:30 PM IST">02:30 PM IST</option>
+                          <option value="04:30 PM IST">04:30 PM IST</option>
+                        </select>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={bookingBusy}
+                        className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
+                      >
+                        {bookingBusy ? "Confirming..." : "Confirm Booking"}
+                      </button>
+                    </form>
+                  )}
 
                   {/* Input Composer */}
                   <form
@@ -1150,7 +1161,7 @@
                                   ? "bg-amber-600 text-white rounded-br-sm"
                                   : "bg-indigo-600/90 text-white rounded-br-sm"
                               }`}>
-                                {m.content}
+                                {renderRichText(m.content)}
                               </div>
                             </div>
                           );

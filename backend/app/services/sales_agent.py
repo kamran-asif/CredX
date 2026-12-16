@@ -157,9 +157,11 @@ def _resilient_fallback_reply(
     if intent == "booking_conversion":
         b_type = "pilot" if "pilot" in user_message.lower() else "demo"
         slot = "Tomorrow at 11:00 AM IST"
+        msg_l = user_message.lower()
         for day in ["monday", "tuesday", "wednesday", "thursday", "friday", "tomorrow", "today"]:
-            if day in user_message.lower():
-                slot = user_message.strip()[:70]
+            if day in msg_l:
+                idx = msg_l.find(day)
+                slot = user_message[idx:].strip().rstrip(".!")[:60]
                 break
         res = tool_book_demo_or_pilot(
             db=db,
@@ -172,9 +174,10 @@ def _resilient_fallback_reply(
         tool_calls_log.append({"tool": "book_demo_or_pilot", "result": res})
         if res.get("crm_fallback_queued"):
             guardrails.append("crm_api_failure_queued_locally")
+        b_title = "30-Day Champion-Challenger Pilot Kickoff" if b_type == "pilot" else "Live Product Demo"
         return (
-            f"{prefix}Done, {lead.name}! {res['message']}\n\n"
-            f"We'll tailor the session around **{lead.company or 'your lending portfolio'}** ({lead.monthly_delinquent_accounts or 35000:,} monthly accounts, {lead.target_buckets or '0-90 DPD'}), including a live Hinglish/English Voice AI walkthrough and Aayudh propensity routing demo. Is there any specific LMS/LOS integration you'd like our Solutions Engineer to cover?",
+            f"{prefix}Confirmed, {lead.name}! Your **{b_title}** is booked for **{res['scheduled_for']}** (Booking #{res['booking_id']}).\n\n"
+            f"We will tailor the walkthrough for **{lead.company or 'your portfolio'}** ({(lead.monthly_delinquent_accounts or 35000):,} monthly accounts, {lead.target_buckets or '0–90 DPD'}), covering our Multi-lingual Voice AI and Aayudh Strategy Engine. Let me know if you'd like to adjust the time or invite colleagues!",
             tool_calls_log,
             guardrails,
         )
@@ -320,9 +323,9 @@ def _resilient_fallback_reply(
 
     # 14. Undecided / Returning / Specific RAG-grounded Product Discovery
     welcome = (
-        f"Welcome back, {lead.name}! Building on {lead.company or 'your'} profile "
-        f"({lead.monthly_delinquent_accounts or 'your'} monthly accounts, {lead.target_buckets or 'delinquency buckets'}): "
-        if is_returning and (lead.touch_count or 0) <= 3
+        f"Welcome back, {lead.name}! Picking up from our earlier conversation on {lead.company or 'your'} portfolio "
+        f"({lead.monthly_delinquent_accounts or 'your'} monthly accounts): "
+        if is_returning
         else ""
     )
 
@@ -337,7 +340,7 @@ def _resilient_fallback_reply(
 
     # Use top retrieved RAG chunk dynamically when the user asks a specific product/feature question!
     top_chunk = rag_chunks[0] if rag_chunks else None
-    if top_chunk and top_chunk.get("score", 0) >= 0.08:
+    if top_chunk and top_chunk.get("score", 0) >= 0.12:
         kb_res = tool_search_knowledge_base(user_message, top_k=2)
         tool_calls_log.append({"tool": "search_knowledge_base", "result": kb_res})
         primary = kb_res["results"][0]
@@ -347,7 +350,7 @@ def _resilient_fallback_reply(
             else "Would you like me to calculate your monthly ROI on this, or book a 20-minute live demo?"
         )
         return (
-            f"{prefix}{welcome}Here's how **{primary['title']}** works at CredResolve:\n\n"
+            f"{prefix}{welcome}**{primary['title']}**\n"
             f"{primary['text']}\n\n"
             f"{next_q}",
             tool_calls_log,
@@ -411,12 +414,21 @@ def process_chat_turn(
         db.commit()
         db.refresh(conv)
 
-    # Check if returning customer (has prior messages in DB)
-    prior_msg_count = db.query(Message).filter(Message.lead_id == lead.id).count()
-    is_returning = prior_msg_count >= 2
+    # Check previous assistant message for contextual follow-up & returning customer check
+    last_assistant_row = (
+        db.query(Message)
+        .filter(Message.lead_id == lead.id, Message.role == "assistant")
+        .order_by(Message.id.desc())
+        .first()
+    )
+    last_assistant_text = last_assistant_row.content if last_assistant_row else ""
+    is_returning = bool(
+        last_assistant_row
+        and any(k in user_message.lower() for k in ["i'm back", "im back", "back after", "returning", "following up from"])
+    )
 
     # Run NLU & Contradiction Detection
-    nlu = analyze_message(user_message, lead)
+    nlu = analyze_message(user_message, lead, last_assistant_message=last_assistant_text)
 
     # Save user message
     user_msg_row = Message(

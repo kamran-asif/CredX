@@ -117,3 +117,18 @@ def test_buyer_widget_calendar_opt_out_and_human_takeover():
     # 4. Privacy & Opt-Out control in buyer widget
     opt_res = client.post(f"/api/leads/{lid}/opt-out", json={"reason": "Buyer widget unsubscribe"}).json()
     assert opt_res["opted_out"] is True
+
+
+def test_natural_phrasing_demo_booking():
+    lead = client.post("/api/leads", json={
+        "name": "Kamran Test",
+        "company": "NIT Lending Lab",
+        "segment": "NBFC",
+    }).json()
+    lid = lead["id"]
+    client.post("/api/chat", json={"lead_id": lid, "message": "Pricing for 40,000 monthly accounts"})
+    client.post("/api/chat", json={"lead_id": lid, "message": "yes"})
+    res = client.post("/api/chat", json={"lead_id": lid, "message": "yes book it demo"}).json()
+    assert res["intent"] == "booking_conversion"
+    assert res["stage"] == "converted"
+    assert "booked" in res["reply"].lower() or "confirmed" in res["reply"].lower()

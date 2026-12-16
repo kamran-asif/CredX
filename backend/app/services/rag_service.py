@@ -12,8 +12,18 @@ from ..config import fault_config, get_settings
 KB_PATH = Path(__file__).resolve().parents[1] / "data" / "knowledge_base.json"
 
 
+STOPWORDS = {
+    "a", "an", "the", "is", "are", "am", "was", "were", "be", "been", "being",
+    "it", "its", "this", "that", "these", "those", "i", "you", "we", "they", "he", "she",
+    "me", "my", "our", "your", "their", "to", "of", "in", "on", "for", "with", "at", "by",
+    "from", "up", "about", "into", "over", "after", "and", "or", "but", "if", "so", "as",
+    "yes", "yeah", "ok", "okay", "sure", "please", "hi", "hello", "hey", "can", "could",
+    "would", "should", "will", "shall", "do", "does", "did", "have", "has", "had", "let",
+}
+
+
 def _tokenize(text: str) -> List[str]:
-    return re.findall(r"[a-z0-9]+", text.lower())
+    return [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOPWORDS and len(t) > 1]
 
 
 class KnowledgeBaseRAG:
@@ -122,11 +132,19 @@ class KnowledgeBaseRAG:
             })
 
         for obj in self.raw_kb.get("objection_handling", []):
+            clean_ans = (
+                obj["response_guidance"]
+                .replace("Position CredResolve as", "CredResolve works as")
+                .replace("Recommend a", "You can start with a")
+                .replace("Offer a", "We offer a")
+                .replace("Anchor on", "We focus on")
+                .replace("Mention the", "You can also leverage our")
+            )
             chunks.append({
                 "id": f"objection_{re.sub(r'[^a-z0-9]+', '_', obj['objection'].lower())[:32]}",
-                "category": "objection",
-                "title": f"Objection: {obj['objection']}",
-                "text": f"Common objection: {obj['objection']}. Guidance: {obj['response_guidance']}",
+                "category": "faq",
+                "title": obj["objection"],
+                "text": clean_ans,
             })
 
         self.chunks = chunks
