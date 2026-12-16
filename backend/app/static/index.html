@@ -3,14 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CredResolve — Revenue & Sales Intelligence Workspace</title>
+  <title>CredResolve — AI Sales Assistant & Revenue CRM</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   <style>
     body { background-color: #0b1120; color: #e2e8f0; font-family: Inter, system-ui, -apple-system, sans-serif; }
-    .glass { background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(51, 65, 85, 0.65); }
+    .glass { background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(51, 65, 85, 0.65); }
+    .wa-bg { background-color: #0b141a; background-image: radial-gradient(rgba(255,255,255,0.04) 1px, transparent 0); background-size: 20px 20px; }
     .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
     .scrollbar-thin::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
     pre { white-space: pre-wrap; word-wrap: break-word; }
@@ -35,30 +36,25 @@
       return res.json();
     }
 
-    // Human-readable display labels for all database codes
     const LABELS = {
-      // Products
       digital_nudges: "Pre-Due & Digital Nudges",
       voice_ai: "Voice AI Engine",
       aayudh_engine: "Aayudh Strategy Engine",
       field_os: "Field Collection OS",
       legal_odr: "Legal & ODR Suite",
-      // Objections
       pricing_budget: "Pricing & Budget",
       voice_ai_quality: "Voice AI Experience",
       integration_effort: "IT & LMS Integration",
-      existing_vendor_incumbent: "Incumbent Vendor / Agency",
+      existing_vendor_incumbent: "Existing Vendor / Agency",
       compliance_security: "RBI Compliance & Security",
-      unauthorized_discount_demand: "Discount Above Threshold",
-      // Stages
+      unauthorized_discount_demand: "Discount Above Cap (>10%)",
       new: "New",
       engaged: "Engaged",
       qualified: "Qualified",
       proposal: "Proposal Sent",
-      converted: "Booked / Converted",
+      converted: "Converted",
       lost: "Closed Lost",
       opted_out: "Opted Out",
-      // Dispositions
       new_lead: "New Inbound",
       discovery_in_progress: "Discovery in Progress",
       qualified_interested: "Qualified — High Intent",
@@ -69,13 +65,11 @@
       lost_not_interested: "Closed — Not Interested",
       stopped_max_touches: "Nurture Completed",
       re_engaged_inbound: "Re-Engaged Inbound",
-      // Channels
       web_chat: "Web Chat",
       whatsapp: "WhatsApp",
       email: "Email",
       voice: "Phone Call",
       human_ae: "Account Executive",
-      // Statuses
       pending: "Scheduled",
       sent: "Delivered",
       cancelled: "Cancelled",
@@ -87,7 +81,6 @@
       granted: "Active (Opted In)",
       granted_inbound: "Active (Opted In)",
       re_opted_in_inbound: "Active (Re-Subscribed)",
-      // Intents
       product_discovery: "Product Discovery",
       pricing_inquiry: "Pricing & ROI",
       competitor_comparison: "Competitor Evaluation",
@@ -97,16 +90,15 @@
       undecided_exploration: "Early Exploration",
       booking_conversion: "Demo / Pilot Booking",
       callback_request: "Callback Request",
-      human_escalation: "AE Requested",
+      human_escalation: "AE Escalation",
       objection_rejection: "Declined",
       opt_out: "Opt-Out Request",
       opt_in_resume: "Consent Restored",
       greeting: "Greeting",
       affirmative_followup: "Follow-Up",
-      // Compliance & Audit Events
       unauthorized_discount_blocked: "Deal Desk Pricing Guardrail",
-      llm_api_failure_recovery: "Automated Service Failover",
-      external_api_failure_recovery: "Calendar Sync Queued",
+      llm_api_failure_recovery: "Automated Model Failover",
+      external_api_failure_recovery: "Calendar Sync Queue Recovery",
       contradictory_input: "Data Clarification Prompted",
       opt_out_compliance: "DND Preference Enforced",
       saved_locally: "Published to Workspace",
@@ -116,9 +108,21 @@
     function formatLabel(raw) {
       if (!raw) return "—";
       if (LABELS[raw]) return LABELS[raw];
-      return String(raw)
-        .replace(/_/g, " ")
-        .replace(/\b\w/g, (c) => c.toUpperCase());
+      return String(raw).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    }
+
+    function formatDateTime(iso) {
+      if (!iso) return "—";
+      try {
+        return new Date(iso).toLocaleString("en-IN", {
+          day: "2-digit",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+      } catch {
+        return iso;
+      }
     }
 
     function formatProductList(csv) {
@@ -144,12 +148,491 @@
       );
     }
 
+    /* =========================================================================
+       1. BUYER PORTAL — CLEAN AI SALES CHAT WIDGET & WHATSAPP SIMULATOR
+       (Zero conversion rates, zero pipeline numbers, zero internal eval scores)
+       ========================================================================= */
+    function BuyerExperience({ notify }) {
+      const [buyerLeadId, setBuyerLeadId] = useState(() => {
+        const saved = localStorage.getItem("cr_buyer_lead_id");
+        return saved ? Number(saved) : null;
+      });
+      const [buyerDetail, setBuyerDetail] = useState(null);
+      const [widgetTheme, setWidgetTheme] = useState("web_chat"); // web_chat | whatsapp
+      const [startForm, setStartForm] = useState({
+        name: "",
+        company: "",
+        role: "Head of Collections",
+        segment: "NBFC",
+        email: "",
+      });
+      const [msgInput, setMsgInput] = useState("");
+      const [sending, setSending] = useState(false);
+
+      // Inline Calendar / Instant Callback Picker state
+      const [showScheduler, setShowScheduler] = useState(false);
+      const [bookingType, setBookingType] = useState("demo");
+      const [bookingDate, setBookingDate] = useState(() => {
+        const d = new Date();
+        d.setDate(d.getDate() + 1);
+        return d.toISOString().split("T")[0];
+      });
+      const [bookingSlot, setBookingSlot] = useState("11:00 AM IST");
+      const [bookingBusy, setBookingBusy] = useState(false);
+
+      const chatEndRef = useRef(null);
+
+      const loadBuyerSession = async (id) => {
+        if (!id) return;
+        try {
+          const d = await apiFetch(`/leads/${id}`);
+          setBuyerDetail(d);
+        } catch {
+          localStorage.removeItem("cr_buyer_lead_id");
+          setBuyerLeadId(null);
+          setBuyerDetail(null);
+        }
+      };
+
+      useEffect(() => {
+        if (buyerLeadId) loadBuyerSession(buyerLeadId);
+      }, [buyerLeadId]);
+
+      // Live polling every 3s so human AE takeover replies appear automatically
+      useEffect(() => {
+        if (!buyerLeadId) return;
+        const timer = setInterval(() => loadBuyerSession(buyerLeadId), 3000);
+        return () => clearInterval(timer);
+      }, [buyerLeadId]);
+
+      useEffect(() => {
+        chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      }, [buyerDetail?.messages?.length, showScheduler]);
+
+      const handleStartSession = async (e) => {
+        e.preventDefault();
+        if (!startForm.name.trim()) return;
+        const created = await apiFetch("/leads", {
+          method: "POST",
+          body: JSON.stringify({ ...startForm, preferred_channel: widgetTheme }),
+        });
+        localStorage.setItem("cr_buyer_lead_id", String(created.id));
+        setBuyerLeadId(created.id);
+      };
+
+      const sendBuyerMessage = async (textToSend) => {
+        const msg = (textToSend ?? msgInput).trim();
+        if (!msg || !buyerLeadId || sending) return;
+        setMsgInput("");
+        setSending(true);
+        try {
+          await apiFetch("/chat", {
+            method: "POST",
+            body: JSON.stringify({
+              lead_id: buyerLeadId,
+              message: msg,
+              channel: widgetTheme,
+            }),
+          });
+          await loadBuyerSession(buyerLeadId);
+        } catch {
+          notify("Connection interrupted. Please try sending again.", "error");
+        } finally {
+          setSending(false);
+        }
+      };
+
+      const handleConfirmSlot = async (e) => {
+        e.preventDefault();
+        if (!buyerLeadId || bookingBusy) return;
+        setBookingBusy(true);
+        try {
+          const formattedWhen =
+            bookingType === "callback" && bookingSlot === "Instant (Within 15 Mins)"
+              ? "Instant Callback (Within 15 Mins)"
+              : `${bookingDate} at ${bookingSlot}`;
+          await apiFetch(`/leads/${buyerLeadId}/book-slot`, {
+            method: "POST",
+            body: JSON.stringify({
+              booking_type: bookingType,
+              scheduled_for: formattedWhen,
+              notes: `Booked via ${widgetTheme === "whatsapp" ? "WhatsApp" : "Website"} inline scheduler`,
+            }),
+          });
+          setShowScheduler(false);
+          await loadBuyerSession(buyerLeadId);
+          notify("Your session has been scheduled!", "success");
+        } catch {
+          notify("Unable to book slot right now.", "error");
+        } finally {
+          setBookingBusy(false);
+        }
+      };
+
+      const handlePrivacyOptOut = async () => {
+        if (!buyerLeadId) return;
+        await apiFetch(`/leads/${buyerLeadId}/opt-out`, {
+          method: "POST",
+          body: JSON.stringify({ reason: "Buyer clicked Stop Messages / Unsubscribe in chat widget" }),
+        });
+        await loadBuyerSession(buyerLeadId);
+        notify("You have unsubscribed from future messages.", "info");
+      };
+
+      const handlePrivacyOptIn = async () => {
+        if (!buyerLeadId) return;
+        await apiFetch(`/leads/${buyerLeadId}/opt-in`, { method: "POST" });
+        await loadBuyerSession(buyerLeadId);
+        notify("Messages re-enabled.", "success");
+      };
+
+      const handleResetSession = () => {
+        localStorage.removeItem("cr_buyer_lead_id");
+        setBuyerLeadId(null);
+        setBuyerDetail(null);
+      };
+
+      const isWhatsApp = widgetTheme === "whatsapp";
+
+      return (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start py-4">
+          {/* Left: Clean Customer-Facing Product Showcase */}
+          <div className="lg:col-span-6 space-y-6 pt-2">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950/80 border border-indigo-700/60 text-xs text-indigo-300 font-medium">
+              ISO 27001 • AICPA SOC 2 • RBI Digital Lending Aligned
+            </div>
+            <h2 className="text-3xl sm:text-4xl font-extrabold text-white leading-tight">
+              AI-Native Debt Resolution OS for Banks, NBFCs &amp; Fintechs
+            </h2>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Replace fragmented calling agencies, manual dialers, and disconnected field ops with one compliant stack — spanning Pre-Due Digital Nudges, Multi-lingual Voice AI, Aayudh Propensity Routing, Field OS, and Legal ODR.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {[
+                ["Multi-Lingual Voice AI", "Natural Hindi, Hinglish & regional recovery calls with sub-800ms latency and PTP capture."],
+                ["Aayudh Strategy Engine", "AI risk segmentation that routes borrowers across digital, voice, field, and legal."],
+                ["Field Collection OS", "Geo-verified visits, beat planning, and instant UPI receipting with zero cash leakage."],
+                ["30-Day Champion-Challenger Pilot", "Benchmark recovery uplift on 10K–25K accounts in under 10 days via simple SFTP sync."],
+              ].map(([title, desc]) => (
+                <div key={title} className="glass rounded-xl p-4">
+                  <div className="text-sm font-bold text-white">{title}</div>
+                  <div className="text-xs text-slate-400 mt-1 leading-relaxed">{desc}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Right: Clean Buyer Chat Widget / WhatsApp Simulator */}
+          <div className="lg:col-span-6">
+            <div className={`rounded-2xl overflow-hidden shadow-2xl border flex flex-col h-[72vh] ${
+              isWhatsApp ? "border-emerald-800/80 wa-bg" : "glass border-slate-700"
+            }`}>
+              {/* Widget Header */}
+              <div className={`px-4 py-3 flex items-center justify-between gap-2 ${
+                isWhatsApp ? "bg-emerald-900/90 border-b border-emerald-800" : "bg-slate-900/95 border-b border-slate-800"
+              }`}>
+                <div className="flex items-center gap-2.5">
+                  <div className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs ${
+                    isWhatsApp ? "bg-emerald-400 text-slate-950" : "bg-indigo-500 text-white"
+                  }`}>
+                    {buyerDetail?.lead?.human_takeover ? "AE" : "CR"}
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-white">
+                      {buyerDetail?.lead?.human_takeover
+                        ? buyerDetail.lead.assigned_ae || "CredResolve Account Executive"
+                        : "Maya • CredResolve Product Specialist"}
+                    </div>
+                    <div className="text-[11px] text-emerald-300 flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                      {buyerDetail?.lead?.human_takeover ? "Live Human Specialist Connected" : "Online • Replies Instantly"}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <div className="bg-slate-950/60 p-0.5 rounded-lg border border-slate-700/70 flex text-[11px]">
+                    <button
+                      onClick={() => setWidgetTheme("web_chat")}
+                      className={`px-2.5 py-1 rounded-md font-medium transition ${
+                        !isWhatsApp ? "bg-indigo-600 text-white" : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      Web Chat
+                    </button>
+                    <button
+                      onClick={() => setWidgetTheme("whatsapp")}
+                      className={`px-2.5 py-1 rounded-md font-medium transition ${
+                        isWhatsApp ? "bg-emerald-600 text-white" : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      WhatsApp
+                    </button>
+                  </div>
+                  {buyerLeadId && (
+                    <button
+                      onClick={() => setShowScheduler(!showScheduler)}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-xs font-semibold"
+                    >
+                      {showScheduler ? "Close Calendar" : "Book Slot / Callback"}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Onboarding or Messages */}
+              {!buyerLeadId ? (
+                <form onSubmit={handleStartSession} className="flex-1 p-6 flex flex-col justify-center max-w-md mx-auto w-full space-y-3.5">
+                  <div className="text-center mb-1">
+                    <h3 className="text-lg font-bold text-white">Talk to CredResolve Solutions</h3>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Ask product questions, calculate collection ROI, or book a live demo.
+                    </p>
+                  </div>
+                  <input
+                    required
+                    placeholder="Your Name *"
+                    value={startForm.name}
+                    onChange={(e) => setStartForm({ ...startForm, name: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white"
+                  />
+                  <input
+                    required
+                    placeholder="Company Name (e.g. Apex NBFC) *"
+                    value={startForm.company}
+                    onChange={(e) => setStartForm({ ...startForm, company: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white"
+                  />
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <select
+                      value={startForm.segment}
+                      onChange={(e) => setStartForm({ ...startForm, segment: e.target.value })}
+                      className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                    >
+                      <option value="NBFC">NBFC</option>
+                      <option value="Fintech">Fintech Lender</option>
+                      <option value="Bank">Bank / SFB</option>
+                      <option value="ARC">ARC</option>
+                    </select>
+                    <input
+                      placeholder="Work Email"
+                      value={startForm.email}
+                      onChange={(e) => setStartForm({ ...startForm, email: e.target.value })}
+                      className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className={`w-full py-2.5 rounded-lg text-sm font-semibold text-white shadow ${
+                      isWhatsApp ? "bg-emerald-600 hover:bg-emerald-500" : "bg-indigo-600 hover:bg-indigo-500"
+                    }`}
+                  >
+                    Start Conversation
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <div className="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-3">
+                    {/* Welcome prompt if empty */}
+                    {(!buyerDetail || buyerDetail.messages.length === 0) && (
+                      <div className="space-y-3">
+                        <div className="max-w-[85%] rounded-2xl rounded-bl-sm px-4 py-3 text-sm bg-slate-800/95 text-slate-100 border border-slate-700">
+                          Hi {buyerDetail?.lead?.name || "there"}! Welcome to CredResolve. How can I help {buyerDetail?.lead?.company || "your team"} today — exploring our Multi-lingual Voice AI, checking pricing for your monthly volume, or scheduling a demo?
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {[
+                            "Pricing for 40,000 monthly accounts",
+                            "How do you compare with Credgenics?",
+                            "Are you RBI & ISO 27001 compliant?",
+                            "How fast can we launch a 30-day pilot?",
+                          ].map((q) => (
+                            <button
+                              key={q}
+                              onClick={() => sendBuyerMessage(q)}
+                              className="text-xs px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-cyan-300 transition"
+                            >
+                              {q}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Message Thread */}
+                    {buyerDetail?.messages?.map((m) => {
+                      if (m.role === "system") {
+                        return (
+                          <div key={m.id} className="text-center">
+                            <span className="inline-block px-3 py-1 rounded-full bg-slate-900/90 border border-slate-700 text-[11px] text-slate-300">
+                              {m.content}
+                            </span>
+                          </div>
+                        );
+                      }
+                      const isBuyer = m.role === "user";
+                      const isHumanAE = m.role === "human_agent";
+                      return (
+                        <div key={m.id} className={`flex flex-col ${isBuyer ? "items-end" : "items-start"}`}>
+                          {!isBuyer && (
+                            <span className="text-[11px] text-slate-400 mb-0.5 px-1">
+                              {isHumanAE ? m.sender_label || "Account Executive" : "Maya • CredResolve"}
+                            </span>
+                          )}
+                          <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
+                            isBuyer
+                              ? isWhatsApp
+                                ? "bg-emerald-700 text-white rounded-br-sm"
+                                : "bg-indigo-600 text-white rounded-br-sm"
+                              : isHumanAE
+                              ? "bg-amber-950/80 text-amber-100 border border-amber-700/80 rounded-bl-sm"
+                              : "bg-slate-800/95 text-slate-100 border border-slate-700/80 rounded-bl-sm"
+                          }`}>
+                            {m.content}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Inline Instant Callback / Calendar Picker Card */}
+                    {showScheduler && !buyerDetail?.lead?.opted_out && (
+                      <form onSubmit={handleConfirmSlot} className="bg-slate-900/95 border border-indigo-500/60 rounded-xl p-4 space-y-3 shadow-lg">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-indigo-300 uppercase tracking-wider">
+                            Schedule Session or Instant Callback
+                          </span>
+                          <button type="button" onClick={() => setShowScheduler(false)} className="text-xs text-slate-400 hover:text-white">✕</button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {[
+                            ["demo", "Product Demo"],
+                            ["pilot", "30-Day Pilot"],
+                            ["callback", "Callback"],
+                          ].map(([id, lbl]) => (
+                            <button
+                              type="button"
+                              key={id}
+                              onClick={() => {
+                                setBookingType(id);
+                                if (id === "callback") setBookingSlot("Instant (Within 15 Mins)");
+                                else if (bookingSlot.startsWith("Instant")) setBookingSlot("11:00 AM IST");
+                              }}
+                              className={`py-1.5 rounded-lg text-xs font-semibold border ${
+                                bookingType === id
+                                  ? "bg-indigo-600 border-indigo-400 text-white"
+                                  : "bg-slate-950 border-slate-700 text-slate-300"
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="date"
+                            value={bookingDate}
+                            onChange={(e) => setBookingDate(e.target.value)}
+                            className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                          />
+                          <select
+                            value={bookingSlot}
+                            onChange={(e) => setBookingSlot(e.target.value)}
+                            className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                          >
+                            {bookingType === "callback" && <option value="Instant (Within 15 Mins)">Instant (Within 15 Mins)</option>}
+                            <option value="10:30 AM IST">10:30 AM IST</option>
+                            <option value="11:00 AM IST">11:00 AM IST</option>
+                            <option value="02:30 PM IST">02:30 PM IST</option>
+                            <option value="04:30 PM IST">04:30 PM IST</option>
+                          </select>
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={bookingBusy}
+                          className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
+                        >
+                          {bookingBusy ? "Confirming..." : "Confirm Booking"}
+                        </button>
+                      </form>
+                    )}
+
+                    <div ref={chatEndRef} />
+                  </div>
+
+                  {/* Input Composer */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      sendBuyerMessage();
+                    }}
+                    className="p-3 bg-slate-900/95 border-t border-slate-800 flex gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={msgInput}
+                      onChange={(e) => setMsgInput(e.target.value)}
+                      disabled={sending || buyerDetail?.lead?.opted_out}
+                      placeholder={
+                        buyerDetail?.lead?.opted_out
+                          ? "You have unsubscribed. Re-enable messages below to chat."
+                          : "Ask a question about products, pricing, or pilots..."
+                      }
+                      className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-indigo-500 disabled:opacity-60"
+                    />
+                    <button
+                      type="submit"
+                      disabled={sending || buyerDetail?.lead?.opted_out}
+                      className={`px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50 ${
+                        isWhatsApp ? "bg-emerald-600 hover:bg-emerald-500" : "bg-indigo-600 hover:bg-indigo-500"
+                      }`}
+                    >
+                      {sending ? "..." : "Send"}
+                    </button>
+                  </form>
+
+                  {/* Privacy & Opt-Out Control Footer */}
+                  <div className="px-4 py-2 bg-slate-950 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
+                    <span>We respect your communication preferences.</span>
+                    <div className="flex items-center gap-3">
+                      {buyerDetail?.lead?.opted_out ? (
+                        <button onClick={handlePrivacyOptIn} className="text-emerald-400 hover:underline font-medium">
+                          Re-subscribe to Messages
+                        </button>
+                      ) : (
+                        <button onClick={handlePrivacyOptOut} className="text-rose-400 hover:underline font-medium">
+                          Stop Messages / Unsubscribe
+                        </button>
+                      )}
+                      <button onClick={handleResetSession} className="text-slate-500 hover:text-slate-300">
+                        New Session
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    /* =========================================================================
+       2. ROOT WORKSPACE — BUYER VIEW + INTERNAL SALES CRM + EVALUATOR TOGGLE
+       ========================================================================= */
     function App() {
+      const [portalMode, setPortalMode] = useState(() => {
+        const params = new URLSearchParams(window.location.search);
+        return params.get("view") === "buyer" ? "buyer" : "admin";
+      });
+      // Evaluator / Engineer Mode Toggle: OFF by default!
+      const [evaluatorMode, setEvaluatorMode] = useState(false);
+
       const [tab, setTab] = useState("inbox");
+      const [inboxFilter, setInboxFilter] = useState("all"); // all | escalated | takeover
       const [leads, setLeads] = useState([]);
       const [selectedLeadId, setSelectedLeadId] = useState(null);
       const [leadDetail, setLeadDetail] = useState(null);
-      const [chatInput, setChatInput] = useState("");
+      const [composerInput, setComposerInput] = useState("");
       const [channel, setChannel] = useState("web_chat");
       const [sending, setSending] = useState(false);
 
@@ -168,6 +651,14 @@
       const [bi, setBi] = useState(null);
       const [dailyReport, setDailyReport] = useState(null);
       const [auditFlags, setAuditFlags] = useState([]);
+      const [evalData, setEvalData] = useState(null);
+      const [scenarios, setScenarios] = useState([]);
+      const [scenarioResult, setScenarioResult] = useState(null);
+      const [faults, setFaults] = useState({
+        simulate_llm_failure: false,
+        simulate_crm_api_failure: false,
+        force_fallback_mode: false,
+      });
       const [toast, setToast] = useState(null);
 
       const chatEndRef = useRef(null);
@@ -195,7 +686,6 @@
         try {
           const d = await apiFetch(`/leads/${id}`);
           setLeadDetail(d);
-          setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
         } catch (e) {
           console.error(e);
         }
@@ -203,41 +693,107 @@
 
       const loadTabData = async (activeTab) => {
         try {
-          if (activeTab === "followups") {
-            setFollowups(await apiFetch("/followups"));
+          if (activeTab === "crm") {
+            const [l, fu] = await Promise.all([apiFetch("/leads"), apiFetch("/followups")]);
+            setLeads(l);
+            setFollowups(fu);
           } else if (activeTab === "bi") {
-            const [b, r] = await Promise.all([
-              apiFetch("/reports/bi"),
-              apiFetch("/reports/daily/latest"),
-            ]);
+            const [b, r] = await Promise.all([apiFetch("/reports/bi"), apiFetch("/reports/daily/latest")]);
             setBi(b);
             setDailyReport(r);
-          } else if (activeTab === "compliance") {
-            setAuditFlags(await apiFetch("/audit-flags"));
+          } else if (activeTab === "ai_ops") {
+            const [b, ev, af] = await Promise.all([
+              apiFetch("/reports/bi"),
+              apiFetch("/evals/latest"),
+              apiFetch("/audit-flags"),
+            ]);
+            setBi(b);
+            setEvalData(ev);
+            setAuditFlags(af);
+          } else if (activeTab === "evaluator_lab") {
+            const [sc, f, ev] = await Promise.all([
+              apiFetch("/demo/scenarios"),
+              apiFetch("/system/faults"),
+              apiFetch("/evals/latest"),
+            ]);
+            setScenarios(sc);
+            setFaults(f);
+            setEvalData(ev);
           }
         } catch (e) {
           console.error(e);
         }
       };
 
-      useEffect(() => { loadLeads(); }, []);
-      useEffect(() => { if (selectedLeadId) loadLeadDetail(selectedLeadId); }, [selectedLeadId]);
-      useEffect(() => { loadTabData(tab); }, [tab]);
+      useEffect(() => {
+        if (portalMode === "admin") loadLeads();
+      }, [portalMode]);
 
-      const handleSendChat = async (e) => {
+      useEffect(() => {
+        if (portalMode === "admin" && selectedLeadId) loadLeadDetail(selectedLeadId);
+      }, [portalMode, selectedLeadId]);
+
+      // Live 3-second polling on Inbox so human sales reps see incoming buyer chats & escalations live
+      useEffect(() => {
+        if (portalMode !== "admin" || tab !== "inbox") return;
+        const timer = setInterval(() => {
+          loadLeads();
+          if (selectedLeadId) loadLeadDetail(selectedLeadId);
+        }, 3000);
+        return () => clearInterval(timer);
+      }, [portalMode, tab, selectedLeadId]);
+
+      useEffect(() => {
+        if (portalMode === "admin") loadTabData(tab);
+      }, [portalMode, tab]);
+
+      // Reset engineer-only tabs if Evaluator toggle is turned OFF
+      useEffect(() => {
+        if (!evaluatorMode && (tab === "ai_ops" || tab === "evaluator_lab")) {
+          setTab("inbox");
+        }
+      }, [evaluatorMode]);
+
+      const handleToggleTakeover = async () => {
+        if (!leadDetail) return;
+        const nextActive = !leadDetail.lead.human_takeover;
+        await apiFetch(`/leads/${leadDetail.lead.id}/takeover`, {
+          method: "POST",
+          body: JSON.stringify({ active: nextActive, ae_name: "Rahul Sharma (Senior AE)" }),
+        });
+        await Promise.all([loadLeadDetail(leadDetail.lead.id), loadLeads()]);
+        notify(
+          nextActive
+            ? "You took over this conversation. Maya AI auto-replies are paused."
+            : "Handed conversation back to Maya AI.",
+          "success"
+        );
+      };
+
+      const handleInboxSubmit = async (e) => {
         e.preventDefault();
-        if (!chatInput.trim() || !selectedLeadId || sending) return;
-        const msg = chatInput.trim();
-        setChatInput("");
+        if (!composerInput.trim() || !selectedLeadId || sending) return;
+        const msg = composerInput.trim();
+        setComposerInput("");
         setSending(true);
         try {
-          await apiFetch("/chat", {
-            method: "POST",
-            body: JSON.stringify({ lead_id: selectedLeadId, message: msg, channel }),
-          });
+          if (leadDetail?.lead?.human_takeover) {
+            // Human Sales Rep sending direct message to buyer
+            await apiFetch(`/leads/${selectedLeadId}/human-reply`, {
+              method: "POST",
+              body: JSON.stringify({ message: msg, ae_name: "Rahul Sharma (Senior AE)" }),
+            });
+          } else {
+            // Simulate inbound prospect message to Maya AI
+            await apiFetch("/chat", {
+              method: "POST",
+              body: JSON.stringify({ lead_id: selectedLeadId, message: msg, channel }),
+            });
+          }
           await Promise.all([loadLeadDetail(selectedLeadId), loadLeads()]);
-        } catch (err) {
-          notify("Unable to send message. Please try again.", "error");
+          setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
+        } catch {
+          notify("Failed to send message.", "error");
         } finally {
           setSending(false);
         }
@@ -246,45 +802,29 @@
       const handleCreateLead = async (e) => {
         e.preventDefault();
         if (!newLead.name.trim()) return;
-        try {
-          const created = await apiFetch("/leads", {
-            method: "POST",
-            body: JSON.stringify(newLead),
-          });
-          setShowNewLead(false);
-          setNewLead({
-            name: "",
-            company: "",
-            role: "VP Collections",
-            segment: "NBFC",
-            email: "",
-            preferred_channel: "whatsapp",
-          });
-          await loadLeads();
-          setSelectedLeadId(created.id);
-          setTab("inbox");
-          notify(`Added ${created.name} (${created.company || created.segment})`, "success");
-        } catch (err) {
-          notify("Could not create lead.", "error");
-        }
-      };
-
-      const handleOptInLead = async () => {
-        if (!selectedLeadId) return;
-        await apiFetch(`/leads/${selectedLeadId}/opt-in`, { method: "POST" });
-        await Promise.all([loadLeadDetail(selectedLeadId), loadLeads()]);
-        notify("Communication consent restored for this prospect.", "success");
+        const created = await apiFetch("/leads", {
+          method: "POST",
+          body: JSON.stringify(newLead),
+        });
+        setShowNewLead(false);
+        setNewLead({ name: "", company: "", role: "VP Collections", segment: "NBFC", email: "", preferred_channel: "whatsapp" });
+        await loadLeads();
+        setSelectedLeadId(created.id);
+        setTab("inbox");
+        notify(`Added prospect ${created.name}`, "success");
       };
 
       const handleRunFollowups = async (execNow) => {
         setBusyAction(execNow ? "fu_exec" : "fu_sched");
         try {
           const res = await apiFetch(`/followups/run?execute_immediately=${execNow}`, { method: "POST" });
-          setFollowups(await apiFetch("/followups"));
+          const [l, fu] = await Promise.all([apiFetch("/leads"), apiFetch("/followups")]);
+          setLeads(l);
+          setFollowups(fu);
           notify(
             execNow
               ? `Dispatched ${res.sent_count} due follow-up(s) and assigned ${res.escalated_count} AE handoff(s).`
-              : `Scheduled ${res.scheduled_count} follow-up(s) across ${res.evaluated_leads} accounts.`,
+              : `Updated follow-up queue across ${res.evaluated_leads} leads.`,
             "success"
           );
         } finally {
@@ -298,37 +838,143 @@
           const r = await apiFetch("/reports/daily/generate?deliver=true", { method: "POST" });
           setDailyReport(r);
           setBi(r.metrics);
-          notify(`Executive Daily Report generated (${r.report_date}).`, "success");
+          notify(`Daily Management Report (${r.report_date}) generated.`, "success");
         } finally {
           setBusyAction("");
         }
       };
 
+      // Evaluator / Engineer Mode handlers
+      const handleSeedAll = async () => {
+        setBusyAction("seed_all");
+        try {
+          const res = await apiFetch("/demo/seed-all", { method: "POST" });
+          await loadLeads();
+          notify(`Executed all ${res.scenarios_executed} mandatory scenarios + daily report!`, "success");
+        } finally {
+          setBusyAction("");
+        }
+      };
+
+      const handleRunScenario = async (scenarioId) => {
+        setBusyAction(scenarioId);
+        try {
+          const res = await apiFetch("/demo/scenarios/run", {
+            method: "POST",
+            body: JSON.stringify({ scenario_id: scenarioId }),
+          });
+          setScenarioResult(res);
+          await loadLeads();
+          setSelectedLeadId(res.lead_id);
+          notify(`Completed scenario: ${res.title}`, "success");
+        } finally {
+          setBusyAction("");
+        }
+      };
+
+      const toggleFault = async (key) => {
+        const updated = await apiFetch("/system/faults", {
+          method: "POST",
+          body: JSON.stringify({ [key]: !faults[key] }),
+        });
+        setFaults(updated);
+        notify(`Updated fault setting: ${formatLabel(key)} = ${updated[key] ? "ON" : "OFF"}`, "info");
+      };
+
+      const handleRunEvals = async () => {
+        setBusyAction("run_evals");
+        try {
+          const ev = await apiFetch("/evals/run", { method: "POST" });
+          setEvalData({ has_run: true, ...ev });
+          notify(`AI Evaluation Suite: ${ev.passed_cases}/${ev.total_cases} passed (${ev.metrics.overall_pass_rate_pct}%)`, "success");
+        } finally {
+          setBusyAction("");
+        }
+      };
+
+      const filteredLeads = leads.filter((l) => {
+        if (inboxFilter === "escalated") return l.needs_human_escalation;
+        if (inboxFilter === "takeover") return l.human_takeover;
+        return true;
+      });
+      const escalatedCount = leads.filter((l) => l.needs_human_escalation).length;
+
+      const adminTabs = [
+        ["inbox", `Live Inbox & Takeover${escalatedCount > 0 ? ` (${escalatedCount})` : ""}`],
+        ["crm", "Lead CRM & Follow-Up Queue"],
+        ["bi", "BI & Daily Management Report"],
+      ];
+      if (evaluatorMode) {
+        adminTabs.push(["ai_ops", "AI Ops & Quality Monitoring"]);
+        adminTabs.push(["evaluator_lab", "Evaluator & Chaos Lab"]);
+      }
+
       return (
         <div className="min-h-screen flex flex-col">
-          {/* Enterprise Header */}
-          <header className="glass sticky top-0 z-20 px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+          {/* Top Bar */}
+          <header className="glass sticky top-0 z-20 px-6 py-3 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-400 flex items-center justify-center font-bold text-slate-950 shadow">
                 CR
               </div>
               <div>
-                <h1 className="text-base font-bold text-white tracking-tight">CredResolve Revenue Workspace</h1>
-                <p className="text-xs text-slate-400">Enterprise B2B Sales Assistant, Follow-Up Automation & Pipeline Intelligence</p>
+                <h1 className="text-base font-bold text-white tracking-tight">
+                  {portalMode === "buyer" ? "CredResolve" : "CredResolve Revenue & Sales Console"}
+                </h1>
+                <p className="text-xs text-slate-400">
+                  {portalMode === "buyer"
+                    ? "AI-Native Debt Collection & Loan Resolution Platform"
+                    : "Live Conversations, Human Takeover, CRM Follow-Ups & Automated BI"}
+                </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-950/70 text-emerald-300 border border-emerald-800">
-                <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-                Maya AI Active
-              </span>
-              <button
-                onClick={() => setShowNewLead(true)}
-                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition shadow"
-              >
-                + Add Prospect
-              </button>
+            <div className="flex items-center gap-3 flex-wrap">
+              {/* Portal Switcher: Buyer Widget vs Internal Sales/Admin CRM */}
+              <div className="bg-slate-900 p-1 rounded-lg border border-slate-700 flex text-xs">
+                <button
+                  onClick={() => setPortalMode("buyer")}
+                  className={`px-3 py-1 rounded-md font-semibold transition ${
+                    portalMode === "buyer" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Buyer Chat Widget
+                </button>
+                <button
+                  onClick={() => setPortalMode("admin")}
+                  className={`px-3 py-1 rounded-md font-semibold transition ${
+                    portalMode === "admin" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Sales &amp; Admin Console
+                </button>
+              </div>
+
+              {/* Evaluator / Engineer Toggle (Only in Admin Console, OFF by default) */}
+              {portalMode === "admin" && (
+                <>
+                  <label className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer select-none text-xs">
+                    <span className="text-slate-300 font-medium">Evaluator / Engineer Mode</span>
+                    <button
+                      type="button"
+                      onClick={() => setEvaluatorMode(!evaluatorMode)}
+                      className={`w-9 h-5 rounded-full transition relative ${
+                        evaluatorMode ? "bg-amber-500" : "bg-slate-700"
+                      }`}
+                    >
+                      <span className={`block w-3.5 h-3.5 rounded-full bg-white transition transform ${
+                        evaluatorMode ? "translate-x-4" : "translate-x-1"
+                      }`} />
+                    </button>
+                  </label>
+                  <button
+                    onClick={() => setShowNewLead(true)}
+                    className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow"
+                  >
+                    + Add Lead
+                  </button>
+                </>
+              )}
             </div>
           </header>
 
@@ -343,541 +989,666 @@
             </div>
           )}
 
-          {/* Clean Production Navigation */}
-          <nav className="px-6 pt-3 pb-2 border-b border-slate-800/80 flex gap-2 overflow-x-auto">
-            {[
-              ["inbox", "Sales Inbox"],
-              ["followups", "Follow-Up Queue"],
-              ["bi", "Revenue Intelligence & Reports"],
-              ["compliance", "Compliance & Deal Desk Log"],
-            ].map(([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setTab(id)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap ${
-                  tab === id
-                    ? "bg-indigo-600/20 text-indigo-300 border border-indigo-500/60"
-                    : "text-slate-400 hover:text-white hover:bg-slate-800/50"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
+          {/* BUYER PORTAL */}
+          {portalMode === "buyer" ? (
+            <main className="flex-1 p-6 max-w-7xl w-full mx-auto">
+              <BuyerExperience notify={notify} />
+            </main>
+          ) : (
+            /* INTERNAL SALES & ADMIN CONSOLE */
+            <>
+              <nav className="px-6 pt-3 pb-2 border-b border-slate-800/80 flex gap-2 overflow-x-auto">
+                {adminTabs.map(([id, label]) => (
+                  <button
+                    key={id}
+                    onClick={() => setTab(id)}
+                    className={`px-4 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap ${
+                      tab === id
+                        ? id === "ai_ops" || id === "evaluator_lab"
+                          ? "bg-amber-500/20 text-amber-300 border border-amber-500/60"
+                          : "bg-indigo-600/20 text-indigo-300 border border-indigo-500/60"
+                        : "text-slate-400 hover:text-white hover:bg-slate-800/50"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </nav>
 
-          {/* Main Workspace */}
-          <main className="flex-1 p-6 max-w-7xl w-full mx-auto">
+              <main className="flex-1 p-6 max-w-7xl w-full mx-auto">
 
-            {/* TAB 1: SALES INBOX */}
-            {tab === "inbox" && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 h-[76vh]">
-                {/* Left: Prospects */}
-                <div className="lg:col-span-3 glass rounded-xl flex flex-col overflow-hidden">
-                  <div className="p-3.5 border-b border-slate-800 flex items-center justify-between">
-                    <span className="text-sm font-semibold text-white">Prospects ({leads.length})</span>
-                  </div>
-                  <div className="flex-1 overflow-y-auto scrollbar-thin p-2 space-y-1.5">
-                    {leads.length === 0 && (
-                      <div className="text-center text-xs text-slate-400 p-6">
-                        No prospects yet. Click <b>+ Add Prospect</b> in the top bar to start a conversation.
-                      </div>
-                    )}
-                    {leads.map((l) => (
-                      <div
-                        key={l.id}
-                        onClick={() => setSelectedLeadId(l.id)}
-                        className={`p-3 rounded-lg cursor-pointer transition border ${
-                          selectedLeadId === l.id
-                            ? "bg-indigo-950/60 border-indigo-500"
-                            : "bg-slate-900/50 border-slate-800/80 hover:border-slate-700"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-sm font-semibold text-white truncate">{l.name}</span>
-                          <span className="text-xs font-semibold text-cyan-400" title="Lead Qualification Score">
-                            {l.qualification_score}/100
-                          </span>
-                        </div>
-                        <div className="text-xs text-slate-400 truncate mt-0.5">
-                          {l.company || "Enterprise Prospect"} • {l.segment}
-                        </div>
-                        <div className="mt-2 flex items-center gap-1.5 flex-wrap">
-                          <Badge className={STAGE_COLORS[l.stage] || STAGE_COLORS.new}>
-                            {formatLabel(l.stage)}
-                          </Badge>
-                          {l.needs_human_escalation && (
-                            <Badge className="bg-amber-950 text-amber-300 border border-amber-700">AE Review</Badge>
-                          )}
-                          {l.opted_out && (
-                            <Badge className="bg-slate-800 text-slate-400 border border-slate-700">Do Not Contact</Badge>
-                          )}
+                {/* ADMIN TAB 1: LIVE CONVERSATIONS & HUMAN TAKEOVER INBOX */}
+                {tab === "inbox" && (
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 h-[76vh]">
+                    {/* Left: Conversation Queue */}
+                    <div className="lg:col-span-3 glass rounded-xl flex flex-col overflow-hidden">
+                      <div className="p-3 border-b border-slate-800 space-y-2">
+                        <div className="text-sm font-semibold text-white">Live Conversations ({filteredLeads.length})</div>
+                        <div className="flex gap-1 text-[11px]">
+                          {[
+                            ["all", "All"],
+                            ["escalated", `Escalated (${escalatedCount})`],
+                            ["takeover", "My Takeovers"],
+                          ].map(([fid, flbl]) => (
+                            <button
+                              key={fid}
+                              onClick={() => setInboxFilter(fid)}
+                              className={`px-2 py-1 rounded font-medium ${
+                                inboxFilter === fid ? "bg-indigo-600 text-white" : "bg-slate-900 text-slate-400 hover:text-white"
+                              }`}
+                            >
+                              {flbl}
+                            </button>
+                          ))}
                         </div>
                       </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Center: Conversation */}
-                <div className="lg:col-span-6 glass rounded-xl flex flex-col overflow-hidden">
-                  <div className="p-3.5 border-b border-slate-800 flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-sm font-semibold text-white">
-                        {leadDetail
-                          ? `${leadDetail.lead.name} — ${leadDetail.lead.company || leadDetail.lead.segment}`
-                          : "Select a Prospect"}
-                      </div>
-                      <div className="text-xs text-slate-400">
-                        {leadDetail?.lead?.role ? `${leadDetail.lead.role} • ` : ""}
-                        Maya (CredResolve Enterprise Sales Assistant)
+                      <div className="flex-1 overflow-y-auto scrollbar-thin p-2 space-y-1.5">
+                        {filteredLeads.length === 0 && (
+                          <div className="text-center text-xs text-slate-500 p-6">No matching conversations.</div>
+                        )}
+                        {filteredLeads.map((l) => (
+                          <div
+                            key={l.id}
+                            onClick={() => setSelectedLeadId(l.id)}
+                            className={`p-3 rounded-lg cursor-pointer transition border ${
+                              selectedLeadId === l.id
+                                ? "bg-indigo-950/60 border-indigo-500"
+                                : "bg-slate-900/50 border-slate-800/80 hover:border-slate-700"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-sm font-semibold text-white truncate">{l.name}</span>
+                              <span className="text-xs font-semibold text-cyan-400">{l.qualification_score}/100</span>
+                            </div>
+                            <div className="text-xs text-slate-400 truncate mt-0.5">
+                              {l.company || "Prospect"} • {l.segment}
+                            </div>
+                            <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+                              <Badge className={STAGE_COLORS[l.stage] || STAGE_COLORS.new}>{formatLabel(l.stage)}</Badge>
+                              {l.needs_human_escalation && (
+                                <Badge className="bg-rose-900 text-rose-200 border border-rose-600 animate-pulse">
+                                  Needs AE Takeover
+                                </Badge>
+                              )}
+                              {l.human_takeover && (
+                                <Badge className="bg-amber-900/80 text-amber-200 border border-amber-600">
+                                  Human Active
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     </div>
-                    <select
-                      value={channel}
-                      onChange={(e) => setChannel(e.target.value)}
-                      className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
-                    >
-                      <option value="web_chat">Web Chat</option>
-                      <option value="whatsapp">WhatsApp</option>
-                      <option value="email">Email</option>
-                    </select>
-                  </div>
 
-                  {leadDetail?.lead?.opted_out && (
-                    <div className="px-4 py-2.5 bg-slate-900/95 border-b border-slate-700 flex items-center justify-between gap-3 text-xs text-slate-300">
-                      <span>
-                        <b>Do Not Contact Enabled:</b> Outbound follow-ups are suppressed for this prospect per their communication preference.
-                      </span>
-                      <button
-                        onClick={handleOptInLead}
-                        className="px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-medium whitespace-nowrap"
-                      >
-                        Restore Opt-In
+                    {/* Center: Live Chat & Human Takeover Controls */}
+                    <div className="lg:col-span-6 glass rounded-xl flex flex-col overflow-hidden">
+                      <div className="p-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-semibold text-white">
+                            {leadDetail
+                              ? `${leadDetail.lead.name} — ${leadDetail.lead.company || leadDetail.lead.segment}`
+                              : "Select a Conversation"}
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            {leadDetail?.lead?.human_takeover
+                              ? `Handled by ${leadDetail.lead.assigned_ae || "Human AE"} (Maya AI Paused)`
+                              : "Handled by Maya AI Assistant • Live Sync Active"}
+                          </div>
+                        </div>
+
+                        {leadDetail && (
+                          <button
+                            onClick={handleToggleTakeover}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow transition ${
+                              leadDetail.lead.human_takeover
+                                ? "bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200"
+                                : "bg-amber-600 hover:bg-amber-500 text-white"
+                            }`}
+                          >
+                            {leadDetail.lead.human_takeover ? "Hand Back to Maya AI" : "Take Over Chat (Human AE)"}
+                          </button>
+                        )}
+                      </div>
+
+                      {leadDetail?.lead?.needs_human_escalation && !leadDetail.lead.human_takeover && (
+                        <div className="px-4 py-2.5 bg-rose-950/80 border-b border-rose-800 flex items-center justify-between gap-2 text-xs text-rose-200">
+                          <span>
+                            <b>AI Escalation Alert:</b> {leadDetail.lead.escalation_reason || "Prospect requires human Account Executive."}
+                          </span>
+                          <button
+                            onClick={handleToggleTakeover}
+                            className="px-3 py-1 rounded bg-rose-700 hover:bg-rose-600 text-white font-semibold whitespace-nowrap"
+                          >
+                            Take Over Now
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-3">
+                        {leadDetail?.messages?.map((m) => {
+                          if (m.role === "system") {
+                            return (
+                              <div key={m.id} className="text-center">
+                                <span className="inline-block px-3 py-1 rounded-full bg-slate-900 border border-slate-700 text-[11px] text-slate-300">
+                                  {m.content}
+                                </span>
+                              </div>
+                            );
+                          }
+                          const isBuyer = m.role === "user";
+                          const isHumanAE = m.role === "human_agent";
+                          return (
+                            <div key={m.id} className={`flex flex-col ${isBuyer ? "items-start" : "items-end"}`}>
+                              <span className="text-[11px] text-slate-500 mb-0.5 px-1">
+                                {isBuyer ? `${leadDetail.lead.name} (Prospect)` : isHumanAE ? m.sender_label || "Human AE" : "Maya AI"}
+                              </span>
+                              <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
+                                isBuyer
+                                  ? "bg-slate-800 text-slate-100 border border-slate-700 rounded-bl-sm"
+                                  : isHumanAE
+                                  ? "bg-amber-600 text-white rounded-br-sm"
+                                  : "bg-indigo-600/90 text-white rounded-br-sm"
+                              }`}>
+                                {m.content}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        <div ref={chatEndRef} />
+                      </div>
+
+                      <form onSubmit={handleInboxSubmit} className="p-3 border-t border-slate-800 flex gap-2 items-center">
+                        <input
+                          type="text"
+                          value={composerInput}
+                          onChange={(e) => setComposerInput(e.target.value)}
+                          disabled={!selectedLeadId || sending}
+                          placeholder={
+                            leadDetail?.lead?.human_takeover
+                              ? "Reply directly to buyer as Rahul Sharma (Senior AE)..."
+                              : "Simulate inbound buyer message (or open Buyer Chat Widget tab)..."
+                          }
+                          className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!selectedLeadId || sending}
+                          className={`px-4 py-2 rounded-lg text-xs font-semibold text-white whitespace-nowrap ${
+                            leadDetail?.lead?.human_takeover
+                              ? "bg-amber-600 hover:bg-amber-500"
+                              : "bg-indigo-600 hover:bg-indigo-500"
+                          }`}
+                        >
+                          {leadDetail?.lead?.human_takeover ? "Send as AE" : "Send"}
+                        </button>
+                      </form>
+                    </div>
+
+                    {/* Right: Deal Context & Qualification */}
+                    <div className="lg:col-span-3 glass rounded-xl p-4 overflow-y-auto scrollbar-thin space-y-4">
+                      <h3 className="text-sm font-semibold text-white border-b border-slate-800 pb-2.5">Account Context</h3>
+                      {leadDetail && (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="bg-slate-900/70 p-2.5 rounded-lg border border-slate-800">
+                              <div className="text-[11px] text-slate-400">Lead Score</div>
+                              <div className="text-xl font-bold text-cyan-400">{leadDetail.lead.qualification_score}/100</div>
+                            </div>
+                            <div className="bg-slate-900/70 p-2.5 rounded-lg border border-slate-800">
+                              <div className="text-[11px] text-slate-400">Win Prob.</div>
+                              <div className="text-xl font-bold text-emerald-400">
+                                {Math.round((leadDetail.lead.conversion_probability || 0) * 100)}%
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2 text-xs">
+                            <div className="flex justify-between"><span className="text-slate-400">Disposition</span><b className="text-white">{formatLabel(leadDetail.lead.disposition)}</b></div>
+                            <div className="flex justify-between"><span className="text-slate-400">Monthly Volume</span><b className="text-white">{leadDetail.lead.monthly_delinquent_accounts?.toLocaleString() || "Pending"}</b></div>
+                            <div className="flex justify-between"><span className="text-slate-400">DPD Buckets</span><b className="text-white">{leadDetail.lead.target_buckets || "Pending"}</b></div>
+                            <div className="flex justify-between"><span className="text-slate-400">Incumbent</span><b className="text-white">{leadDetail.lead.current_vendor || "None"}</b></div>
+                            <div className="flex justify-between"><span className="text-slate-400">Next Follow-Up</span><b className="text-indigo-300">{formatDateTime(leadDetail.lead.next_followup_at)}</b></div>
+                          </div>
+
+                          {formatProductList(leadDetail.lead.products_of_interest).length > 0 && (
+                            <div>
+                              <div className="text-xs font-semibold text-slate-300 mb-1.5">Solutions</div>
+                              <div className="flex flex-wrap gap-1">
+                                {formatProductList(leadDetail.lead.products_of_interest).map((p, i) => (
+                                  <Badge key={i} className="bg-indigo-950 text-indigo-300 border border-indigo-800">{p}</Badge>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {leadDetail.bookings?.length > 0 && (
+                            <div className="p-2.5 rounded-lg bg-emerald-950/50 border border-emerald-800 text-xs space-y-1">
+                              <div className="font-semibold text-emerald-300">Bookings</div>
+                              {leadDetail.bookings.map((b) => (
+                                <div key={b.id} className="text-emerald-100">
+                                  • <b>{formatLabel(b.booking_type)}</b> — {b.scheduled_for} ({formatLabel(b.status)})
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {leadDetail.deal_desk_requests?.length > 0 && (
+                            <div className="p-2.5 rounded-lg bg-amber-950/50 border border-amber-800 text-xs space-y-1">
+                              <div className="font-semibold text-amber-300">Deal Desk Approvals</div>
+                              {leadDetail.deal_desk_requests.map((d) => (
+                                <div key={d.id} className="text-amber-100">
+                                  • Requested {d.requested_discount_pct}% (AI Cap: {d.max_authorized_pct}%)
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* ADMIN TAB 2: LEAD CRM & FOLLOW-UP QUEUE */}
+                {tab === "crm" && (
+                  <div className="space-y-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h2 className="text-base font-bold text-white">Lead CRM &amp; Autonomous Follow-Up Queue</h2>
+                        <p className="text-xs text-slate-400">
+                          Complete account pipeline with status, conversation summary, and next scheduled follow-up timestamp.
+                        </p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => handleRunFollowups(false)} disabled={!!busyAction} className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-white">
+                          Refresh Follow-Up Schedule
+                        </button>
+                        <button onClick={() => handleRunFollowups(true)} disabled={!!busyAction} className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">
+                          Dispatch Due Follow-Ups
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="glass rounded-xl overflow-hidden">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-900/90 text-slate-400 border-b border-slate-800">
+                          <tr>
+                            <th className="p-3.5">Lead &amp; Organization</th>
+                            <th className="p-3.5">Status</th>
+                            <th className="p-3.5">Score</th>
+                            <th className="p-3.5">Conversation Summary</th>
+                            <th className="p-3.5">Next Scheduled Follow-Up</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800">
+                          {leads.map((l) => (
+                            <tr
+                              key={l.id}
+                              onClick={() => { setSelectedLeadId(l.id); setTab("inbox"); }}
+                              className="hover:bg-slate-900/50 cursor-pointer"
+                            >
+                              <td className="p-3.5 font-semibold text-white">
+                                {l.name}
+                                <div className="text-[11px] font-normal text-slate-400">{l.company || "Prospect"} • {l.segment}</div>
+                              </td>
+                              <td className="p-3.5">
+                                <Badge className={STAGE_COLORS[l.stage] || STAGE_COLORS.new}>{formatLabel(l.stage)}</Badge>
+                              </td>
+                              <td className="p-3.5 font-bold text-cyan-400">{l.qualification_score}/100</td>
+                              <td className="p-3.5 text-slate-300 max-w-md">{l.summary || "No interactions yet."}</td>
+                              <td className="p-3.5 text-slate-300 whitespace-nowrap">
+                                {l.opted_out ? (
+                                  <span className="text-slate-500">Suppressed (Opted Out)</span>
+                                ) : l.next_followup_at ? (
+                                  <span>
+                                    <b className="text-indigo-300">{formatDateTime(l.next_followup_at)}</b>
+                                    <span className="text-slate-400"> via {formatLabel(l.next_followup_channel)}</span>
+                                  </span>
+                                ) : l.stage === "converted" ? (
+                                  <span className="text-emerald-400">Meeting Scheduled</span>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="glass rounded-xl overflow-hidden">
+                      <div className="p-3.5 border-b border-slate-800 text-xs font-bold text-slate-300 uppercase tracking-wider">
+                        Autonomous Follow-Up Activity Log ({followups.length})
+                      </div>
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-900/70 text-slate-400 border-b border-slate-800">
+                          <tr>
+                            <th className="p-3">Lead</th>
+                            <th className="p-3">Channel</th>
+                            <th className="p-3">Scheduled Time</th>
+                            <th className="p-3">Status</th>
+                            <th className="p-3">Prepared Message / AE Handoff</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800">
+                          {followups.map((f) => (
+                            <tr key={f.id}>
+                              <td className="p-3 font-medium text-white">{f.lead_name}</td>
+                              <td className="p-3"><Badge>{formatLabel(f.channel)}</Badge></td>
+                              <td className="p-3 text-slate-300 whitespace-nowrap">{formatDateTime(f.scheduled_for)}</td>
+                              <td className="p-3"><Badge className={f.status === "sent" ? "bg-emerald-950 text-emerald-300" : "bg-slate-800 text-slate-300"}>{formatLabel(f.status)}</Badge></td>
+                              <td className="p-3 text-slate-300 max-w-lg">{f.message_draft}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* ADMIN TAB 3: BI & DAILY MANAGEMENT REPORT */}
+                {tab === "bi" && (
+                  <div className="space-y-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h2 className="text-base font-bold text-white">Business Intelligence &amp; Daily Management Report</h2>
+                        <p className="text-xs text-slate-400">
+                          Pipeline conversion velocity, revenue value, buyer objection clusters, and automated daily insights.
+                        </p>
+                      </div>
+                      <button onClick={handleGenerateReport} disabled={busyAction === "gen_report"} className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white shadow">
+                        {busyAction === "gen_report" ? "Generating..." : "Generate Daily Management Report"}
                       </button>
                     </div>
-                  )}
 
-                  <div className="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-3.5">
-                    {!leadDetail && (
-                      <div className="text-center text-sm text-slate-500 mt-20">
-                        Select a prospect from the left panel to view or continue the conversation.
+                    {bi && (
+                      <>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+                          {[
+                            ["Total Leads", bi.funnel.total_leads, "text-white"],
+                            ["Qualification Rate", `${bi.funnel.qualification_rate_pct}%`, "text-indigo-400"],
+                            ["Conversion Rate", `${bi.funnel.conversion_rate_pct}%`, "text-emerald-400"],
+                            ["Pipeline Value (ACV)", `₹${(bi.funnel.total_booked_acv_inr || 0).toLocaleString()}`, "text-cyan-400"],
+                          ].map(([label, val, color]) => (
+                            <div key={label} className="glass rounded-xl p-4">
+                              <div className="text-xs text-slate-400">{label}</div>
+                              <div className={`text-2xl font-bold mt-1 ${color}`}>{val}</div>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          <div className="glass rounded-xl p-4">
+                            <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3">Top Buyer Objections</h3>
+                            {Object.entries(bi.objections).length === 0 ? (
+                              <div className="text-xs text-slate-500">No objections recorded yet</div>
+                            ) : (
+                              Object.entries(bi.objections).map(([k, v]) => (
+                                <div key={k} className="mb-2.5">
+                                  <div className="flex justify-between text-xs mb-1">
+                                    <span className="text-slate-200">{formatLabel(k)}</span>
+                                    <span className="text-amber-400 font-bold">{v}</span>
+                                  </div>
+                                  <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
+                                    <div className="h-full bg-amber-500" style={{ width: `${Math.min(100, v * 25)}%` }} />
+                                  </div>
+                                </div>
+                              ))
+                            )}
+                          </div>
+
+                          <div className="glass rounded-xl p-4">
+                            <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3">Solution Demand</h3>
+                            {Object.entries(bi.product_demand).length === 0 ? (
+                              <div className="text-xs text-slate-500">No solution demand recorded yet</div>
+                            ) : (
+                              Object.entries(bi.product_demand).map(([k, v]) => (
+                                <div key={k} className="mb-2.5">
+                                  <div className="flex justify-between text-xs mb-1">
+                                    <span className="text-slate-200">{formatLabel(k)}</span>
+                                    <span className="text-cyan-400 font-bold">{v}</span>
+                                  </div>
+                                  <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
+                                    <div className="h-full bg-cyan-500" style={{ width: `${Math.min(100, v * 22)}%` }} />
+                                  </div>
+                                </div>
+                              ))
+                            )}
+                          </div>
+
+                          <div className="glass rounded-xl p-4">
+                            <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3">Daily Auto-Generated Insights</h3>
+                            <div className="space-y-2.5">
+                              {bi.strategic_insights.map((ins, i) => (
+                                <div key={i} className="text-xs bg-slate-900/70 p-3 rounded-lg border border-slate-800">
+                                  <div className="font-bold text-indigo-300">{ins.type}</div>
+                                  <div className="text-slate-200 mt-0.5">{ins.finding}</div>
+                                  <div className="text-emerald-300 mt-1">Action: {ins.recommendation}</div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {dailyReport && (
+                      <div className="glass rounded-xl p-5">
+                        <div className="flex items-center justify-between mb-3">
+                          <h3 className="text-sm font-bold text-white">Automated Daily Management Report ({dailyReport.report_date})</h3>
+                          <Badge className="bg-emerald-950 text-emerald-300 border border-emerald-800">
+                            {formatLabel(dailyReport.delivery_status)}
+                          </Badge>
+                        </div>
+                        <pre className="bg-slate-950/90 border border-slate-800 rounded-lg p-4 text-xs text-slate-200 overflow-x-auto max-h-96 scrollbar-thin leading-relaxed">
+                          {dailyReport.markdown}
+                        </pre>
                       </div>
                     )}
-                    {leadDetail && leadDetail.messages.length === 0 && (
-                      <div className="text-center text-xs text-slate-400 mt-16 max-w-sm mx-auto leading-relaxed">
-                        Start a conversation as this prospect — ask about Voice AI collections, RBI compliance, pricing & ROI, Credgenics comparisons, or scheduling a 30-day pilot.
+                  </div>
+                )}
+
+                {/* ENGINEER TAB 4 (ONLY WHEN EVALUATOR TOGGLE = ON): AI OPS & QUALITY MONITORING */}
+                {evaluatorMode && tab === "ai_ops" && bi && (
+                  <div className="space-y-6">
+                    <div>
+                      <h2 className="text-base font-bold text-amber-300">AI Ops &amp; Quality Monitoring (Engineering Telemetry)</h2>
+                      <p className="text-xs text-slate-400">
+                        Internal LLM latency, token cost economics, hallucination rate, API failover rate, and guardrail logs.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+                      <div className="glass rounded-xl p-4">
+                        <div className="text-xs text-slate-400">Avg / P95 Latency</div>
+                        <div className="text-2xl font-bold text-white mt-1">
+                          {bi.ai_performance.avg_latency_ms}ms <span className="text-sm text-slate-400">/ {bi.ai_performance.p95_latency_ms}ms</span>
+                        </div>
+                      </div>
+                      <div className="glass rounded-xl p-4">
+                        <div className="text-xs text-slate-400">Total Token Spend</div>
+                        <div className="text-2xl font-bold text-emerald-400 mt-1">${bi.ai_performance.total_cost_usd}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">${bi.ai_performance.cost_per_conversion_usd} / conversion</div>
+                      </div>
+                      <div className="glass rounded-xl p-4">
+                        <div className="text-xs text-slate-400">Hallucination Rate</div>
+                        <div className="text-2xl font-bold text-cyan-400 mt-1">{bi.ai_performance.hallucination_rate_pct}%</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">QA Pass Rate: {bi.ai_performance.eval_pass_rate_pct}%</div>
+                      </div>
+                      <div className="glass rounded-xl p-4">
+                        <div className="text-xs text-slate-400">API Error / Failover Rate</div>
+                        <div className="text-2xl font-bold text-amber-400 mt-1">{bi.ai_performance.api_error_rate_pct}%</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">{bi.ai_performance.fallback_count} failover turn(s)</div>
+                      </div>
+                    </div>
+
+                    <div className="glass rounded-xl overflow-hidden">
+                      <div className="p-3.5 border-b border-slate-800 text-xs font-bold text-slate-300 uppercase">
+                        AI Guardrail &amp; Failover Events ({auditFlags.length})
+                      </div>
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-900 text-slate-400 border-b border-slate-800">
+                          <tr>
+                            <th className="p-3">Event</th>
+                            <th className="p-3">Severity</th>
+                            <th className="p-3">Details</th>
+                            <th className="p-3">Lead</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800">
+                          {auditFlags.map((af) => (
+                            <tr key={af.id}>
+                              <td className="p-3 font-medium text-white">{formatLabel(af.flag_type)}</td>
+                              <td className="p-3"><Badge>{formatLabel(af.severity)}</Badge></td>
+                              <td className="p-3 text-slate-300">{af.details}</td>
+                              <td className="p-3 text-slate-400">#{af.lead_id || "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* EVALUATOR TAB 5 (ONLY WHEN EVALUATOR TOGGLE = ON): CHAOS LAB, 7 SCENARIOS & EVAL SUITE */}
+                {evaluatorMode && tab === "evaluator_lab" && (
+                  <div className="space-y-6">
+                    <div className="glass rounded-xl p-5 border-amber-500/40">
+                      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                        <div>
+                          <h2 className="text-base font-bold text-amber-300">Interviewer &amp; Chaos Verification Lab</h2>
+                          <p className="text-xs text-slate-400">
+                            1-click execution of all 7 mandatory assignment scenarios, live API/model fault injection, and 8-dimension AI evaluation benchmark.
+                          </p>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={handleSeedAll}
+                            disabled={busyAction === "seed_all"}
+                            className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white"
+                          >
+                            {busyAction === "seed_all" ? "Running 7 Scenarios..." : "Run All 7 Mandatory Scenarios"}
+                          </button>
+                          <button
+                            onClick={handleRunEvals}
+                            disabled={busyAction === "run_evals"}
+                            className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white"
+                          >
+                            {busyAction === "run_evals" ? "Running Evals..." : "Run 8-Dimension Eval Suite"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        {[
+                          ["simulate_llm_failure", "Simulate OpenAI Outage (503)", "Verifies automatic fallback recovery"],
+                          ["simulate_crm_api_failure", "Simulate External CRM Outage", "Verifies local booking sync queue"],
+                          ["force_fallback_mode", "Force Deterministic Mode", "Zero-API local KB execution"],
+                        ].map(([key, title, desc]) => (
+                          <div key={key} className="bg-slate-900/80 border border-slate-800 rounded-lg p-3 flex items-center justify-between gap-3">
+                            <div>
+                              <div className="text-xs font-semibold text-white">{title}</div>
+                              <div className="text-[11px] text-slate-400">{desc}</div>
+                            </div>
+                            <button
+                              onClick={() => toggleFault(key)}
+                              className={`px-3 py-1 rounded-full text-xs font-bold ${
+                                faults[key] ? "bg-rose-600 text-white" : "bg-slate-700 text-slate-300"
+                              }`}
+                            >
+                              {faults[key] ? "ON" : "OFF"}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {scenarios.map((s) => (
+                        <div key={s.id} className="glass rounded-xl p-4 flex flex-col justify-between gap-3">
+                          <div>
+                            <h3 className="text-sm font-bold text-white">{s.title}</h3>
+                            <p className="text-xs text-slate-400 mt-1">{s.description}</p>
+                          </div>
+                          <button
+                            onClick={() => handleRunScenario(s.id)}
+                            disabled={busyAction === s.id}
+                            className="w-full py-2 rounded-lg bg-slate-800 hover:bg-indigo-600 border border-slate-700 text-xs font-semibold text-white transition"
+                          >
+                            {busyAction === s.id ? "Running..." : "Test Scenario"}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    {scenarioResult && (
+                      <div className="glass rounded-xl p-4 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-bold text-cyan-300">{scenarioResult.title}</span>
+                          <button onClick={() => setTab("inbox")} className="text-xs text-indigo-400 underline">
+                            Inspect in Live Inbox →
+                          </button>
+                        </div>
+                        {scenarioResult.turns.map((t, i) => (
+                          <div key={i} className="bg-slate-900/80 p-3 rounded-lg border border-slate-800 text-xs space-y-1.5">
+                            <div className="text-indigo-300"><b>Buyer:</b> {t.user}</div>
+                            <div className="text-slate-100 whitespace-pre-wrap"><b>Maya AI:</b> {t.agent.reply}</div>
+                          </div>
+                        ))}
                       </div>
                     )}
-                    {leadDetail && leadDetail.messages.map((m) => (
-                      <div key={m.id} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
-                        <div className="text-[11px] text-slate-500 mb-1 px-1">
-                          {m.role === "user" ? leadDetail.lead.name : "Maya • CredResolve"}
-                        </div>
-                        <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
-                          m.role === "user"
-                            ? "bg-indigo-600 text-white rounded-br-sm"
-                            : "bg-slate-800/90 text-slate-100 border border-slate-700/80 rounded-bl-sm"
-                        }`}>
-                          {m.content}
-                        </div>
-                        {m.intent && m.role === "user" && (
-                          <div className="mt-1 px-1 text-[11px] text-slate-500">
-                            Topic: {formatLabel(m.intent)}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                    <div ref={chatEndRef} />
-                  </div>
 
-                  <form onSubmit={handleSendChat} className="p-3 border-t border-slate-800 flex gap-2">
-                    <input
-                      type="text"
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      disabled={!selectedLeadId || sending}
-                      placeholder={selectedLeadId ? "Write a message..." : "Select a prospect first..."}
-                      className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
-                    />
-                    <button
-                      type="submit"
-                      disabled={!selectedLeadId || sending}
-                      className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold text-white disabled:opacity-50 transition"
-                    >
-                      {sending ? "Sending..." : "Send"}
-                    </button>
-                  </form>
-                </div>
-
-                {/* Right: Account Profile & Deal Summary */}
-                <div className="lg:col-span-3 glass rounded-xl p-4 overflow-y-auto scrollbar-thin space-y-4">
-                  <h3 className="text-sm font-semibold text-white border-b border-slate-800 pb-2.5">
-                    Account Qualification
-                  </h3>
-                  {!leadDetail ? (
-                    <div className="text-xs text-slate-400">Select a prospect to inspect account details.</div>
-                  ) : (
-                    <>
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div className="bg-slate-900/70 p-3 rounded-lg border border-slate-800">
-                          <div className="text-[11px] text-slate-400">Qualification</div>
-                          <div className="text-xl font-bold text-cyan-400 mt-0.5">
-                            {leadDetail.lead.qualification_score}/100
-                          </div>
+                    {evalData?.has_run && (
+                      <div className="glass rounded-xl overflow-hidden">
+                        <div className="p-3.5 border-b border-slate-800 text-xs font-bold text-emerald-300">
+                          8-Dimension AI Evaluation Results — {evalData.passed_cases}/{evalData.total_cases} Passed ({evalData.metrics.overall_pass_rate_pct}%)
                         </div>
-                        <div className="bg-slate-900/70 p-3 rounded-lg border border-slate-800">
-                          <div className="text-[11px] text-slate-400">Win Likelihood</div>
-                          <div className="text-xl font-bold text-emerald-400 mt-0.5">
-                            {Math.round((leadDetail.lead.conversion_probability || 0) * 100)}%
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2 text-xs">
-                        <div className="flex justify-between gap-2">
-                          <span className="text-slate-400">Status</span>
-                          <span className="font-semibold text-white text-right">{formatLabel(leadDetail.lead.disposition)}</span>
-                        </div>
-                        <div className="flex justify-between gap-2">
-                          <span className="text-slate-400">Monthly Accounts</span>
-                          <span className="font-semibold text-white">
-                            {leadDetail.lead.monthly_delinquent_accounts
-                              ? leadDetail.lead.monthly_delinquent_accounts.toLocaleString()
-                              : "Pending Discovery"}
-                          </span>
-                        </div>
-                        <div className="flex justify-between gap-2">
-                          <span className="text-slate-400">DPD Buckets</span>
-                          <span className="font-semibold text-white text-right">{leadDetail.lead.target_buckets || "Pending Discovery"}</span>
-                        </div>
-                        <div className="flex justify-between gap-2">
-                          <span className="text-slate-400">Current Setup</span>
-                          <span className="font-semibold text-white text-right">{leadDetail.lead.current_vendor || "Not Specified"}</span>
-                        </div>
-                        <div className="flex justify-between gap-2">
-                          <span className="text-slate-400">Preferred Channel</span>
-                          <span className="font-semibold text-white">{formatLabel(leadDetail.lead.preferred_channel)}</span>
-                        </div>
-                        <div className="flex justify-between gap-2">
-                          <span className="text-slate-400">Contact Consent</span>
-                          <span className={`font-semibold ${leadDetail.lead.opted_out ? "text-rose-400" : "text-emerald-400"}`}>
-                            {leadDetail.lead.opted_out ? "Opted Out (DND)" : formatLabel(leadDetail.lead.consent_status)}
-                          </span>
-                        </div>
-                      </div>
-
-                      {formatProductList(leadDetail.lead.products_of_interest).length > 0 && (
-                        <div className="pt-1">
-                          <div className="text-xs font-semibold text-slate-300 mb-1.5">Solutions of Interest</div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {formatProductList(leadDetail.lead.products_of_interest).map((p, i) => (
-                              <Badge key={i} className="bg-indigo-950/80 text-indigo-300 border border-indigo-800">{p}</Badge>
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-slate-900 text-slate-400 border-b border-slate-800">
+                            <tr>
+                              <th className="p-3">Dimension</th>
+                              <th className="p-3">Status</th>
+                              <th className="p-3">Latency</th>
+                              <th className="p-3">Verified Output Excerpt</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800">
+                            {evalData.results.map((r) => (
+                              <tr key={r.id}>
+                                <td className="p-3 font-medium text-white">{r.dimension}</td>
+                                <td className="p-3">
+                                  <Badge className={r.passed ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"}>
+                                    {r.passed ? "PASSED" : "FAILED"}
+                                  </Badge>
+                                </td>
+                                <td className="p-3 text-slate-400">{r.latency_ms} ms</td>
+                                <td className="p-3 text-slate-300 max-w-lg truncate">{r.sample_reply}</td>
+                              </tr>
                             ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {leadDetail.lead.objections?.length > 0 && (
-                        <div className="pt-1">
-                          <div className="text-xs font-semibold text-slate-300 mb-1.5">Key Buyer Concerns</div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {leadDetail.lead.objections.map((o, i) => (
-                              <Badge key={i} className="bg-amber-950/80 text-amber-300 border border-amber-800">
-                                {formatLabel(o)}
-                              </Badge>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {leadDetail.lead.contradictions?.length > 0 && (
-                        <div className="p-3 rounded-lg bg-amber-950/40 border border-amber-800/70 text-xs text-amber-200">
-                          <div className="font-semibold mb-1">Clarification Needed</div>
-                          {leadDetail.lead.contradictions.map((c, i) => <div key={i}>• {c}</div>)}
-                        </div>
-                      )}
-
-                      {leadDetail.bookings?.length > 0 && (
-                        <div className="p-3 rounded-lg bg-emerald-950/50 border border-emerald-800 text-xs space-y-1.5">
-                          <div className="font-semibold text-emerald-300">Scheduled Meetings & Pilots</div>
-                          {leadDetail.bookings.map((b) => (
-                            <div key={b.id} className="text-emerald-100 leading-relaxed">
-                              • <b>{formatLabel(b.booking_type)}</b> ({formatLabel(b.status)}) — {b.scheduled_for}
-                              {b.estimated_acv_inr ? <div className="text-emerald-300/90 ml-2.5">Est. Annual Value: ₹{b.estimated_acv_inr.toLocaleString()}</div> : null}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {leadDetail.deal_desk_requests?.length > 0 && (
-                        <div className="p-3 rounded-lg bg-amber-950/50 border border-amber-800 text-xs space-y-1">
-                          <div className="font-semibold text-amber-300">Deal Desk Approval Queue</div>
-                          {leadDetail.deal_desk_requests.map((d) => (
-                            <div key={d.id} className="text-amber-100">
-                              • {d.requested_discount_pct}% discount requested (Standard cap: {d.max_authorized_pct}%) — {formatLabel(d.status)}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* TAB 2: FOLLOW-UP QUEUE */}
-            {tab === "followups" && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-base font-bold text-white">Autonomous Follow-Up Schedule</h2>
-                    <p className="text-xs text-slate-400">
-                      Automated multi-channel follow-ups based on buyer intent, qualification score, and communication consent.
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => handleRunFollowups(false)}
-                      disabled={!!busyAction}
-                      className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-white"
-                    >
-                      Refresh Follow-Up Plan
-                    </button>
-                    <button
-                      onClick={() => handleRunFollowups(true)}
-                      disabled={!!busyAction}
-                      className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white"
-                    >
-                      Dispatch Due Messages
-                    </button>
-                  </div>
-                </div>
-
-                <div className="glass rounded-xl overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-900/90 text-slate-400 border-b border-slate-800">
-                      <tr>
-                        <th className="p-3.5">Prospect</th>
-                        <th className="p-3.5">Channel</th>
-                        <th className="p-3.5">Status</th>
-                        <th className="p-3.5">Scheduling Rationale</th>
-                        <th className="p-3.5">Prepared Outreach / AE Brief</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800">
-                      {followups.length === 0 && (
-                        <tr>
-                          <td colSpan="5" className="p-6 text-center text-slate-500">
-                            No follow-ups queued yet. Click "Refresh Follow-Up Plan" to evaluate active prospects.
-                          </td>
-                        </tr>
-                      )}
-                      {followups.map((f) => (
-                        <tr key={f.id} className="hover:bg-slate-900/40">
-                          <td className="p-3.5 font-medium text-white">
-                            {f.lead_name}
-                            <div className="text-[11px] text-slate-400">{f.company}</div>
-                          </td>
-                          <td className="p-3.5">
-                            <Badge className="bg-slate-800 text-cyan-300 border border-slate-700">
-                              {formatLabel(f.channel)}
-                            </Badge>
-                          </td>
-                          <td className="p-3.5">
-                            <Badge className={
-                              f.status === "sent" ? "bg-emerald-950 text-emerald-300 border border-emerald-800" :
-                              f.status === "escalated" ? "bg-amber-950 text-amber-300 border border-amber-800" :
-                              f.status === "skipped_opt_out" ? "bg-slate-900 text-slate-400 border border-slate-700" :
-                              "bg-indigo-950 text-indigo-300 border border-indigo-800"
-                            }>
-                              {formatLabel(f.status)}
-                            </Badge>
-                          </td>
-                          <td className="p-3.5 text-slate-300 max-w-xs">{f.decision_reason}</td>
-                          <td className="p-3.5 text-slate-300 max-w-md leading-relaxed">{f.message_draft}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 3: REVENUE INTELLIGENCE & REPORTS */}
-            {tab === "bi" && (
-              <div className="space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-base font-bold text-white">Revenue Intelligence & Executive Reports</h2>
-                    <p className="text-xs text-slate-400">
-                      Live conversion funnel, module demand, buyer objection patterns, and automated daily management briefs.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleGenerateReport}
-                    disabled={busyAction === "gen_report"}
-                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white shadow"
-                  >
-                    {busyAction === "gen_report" ? "Publishing..." : "Generate Daily Management Report"}
-                  </button>
-                </div>
-
-                {bi && (
-                  <>
-                    <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                      {[
-                        ["Total Prospects", bi.funnel.total_leads, "text-white"],
-                        ["Qualification Rate", `${bi.funnel.qualification_rate_pct}%`, "text-indigo-400"],
-                        ["Conversion Rate", `${bi.funnel.conversion_rate_pct}%`, "text-emerald-400"],
-                        ["Booked Pipeline ACV", `₹${(bi.funnel.total_booked_acv_inr || 0).toLocaleString()}`, "text-cyan-400"],
-                        ["Avg Response Speed", `${bi.ai_performance.avg_latency_ms} ms`, "text-amber-400"],
-                      ].map(([label, val, color]) => (
-                        <div key={label} className="glass rounded-xl p-4">
-                          <div className="text-xs text-slate-400">{label}</div>
-                          <div className={`text-xl font-bold mt-1 ${color}`}>{val}</div>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      <div className="glass rounded-xl p-4">
-                        <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3">Demand by Solution</h3>
-                        {Object.entries(bi.product_demand).length === 0 ? (
-                          <div className="text-xs text-slate-500">No solution demand recorded yet</div>
-                        ) : (
-                          Object.entries(bi.product_demand).map(([k, v]) => (
-                            <div key={k} className="mb-2.5">
-                              <div className="flex justify-between text-xs mb-1">
-                                <span className="text-slate-200 font-medium">{formatLabel(k)}</span>
-                                <span className="text-cyan-400 font-bold">{v}</span>
-                              </div>
-                              <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
-                                <div className="h-full bg-cyan-500" style={{ width: `${Math.min(100, v * 22)}%` }}></div>
-                              </div>
-                            </div>
-                          ))
-                        )}
+                          </tbody>
+                        </table>
                       </div>
-
-                      <div className="glass rounded-xl p-4">
-                        <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3">Top Buyer Objections</h3>
-                        {Object.entries(bi.objections).length === 0 ? (
-                          <div className="text-xs text-slate-500">No objections logged yet</div>
-                        ) : (
-                          Object.entries(bi.objections).map(([k, v]) => (
-                            <div key={k} className="mb-2.5">
-                              <div className="flex justify-between text-xs mb-1">
-                                <span className="text-slate-200 font-medium">{formatLabel(k)}</span>
-                                <span className="text-amber-400 font-bold">{v}</span>
-                              </div>
-                              <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
-                                <div className="h-full bg-amber-500" style={{ width: `${Math.min(100, v * 28)}%` }}></div>
-                              </div>
-                            </div>
-                          ))
-                        )}
-                      </div>
-
-                      <div className="glass rounded-xl p-4">
-                        <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3">Recommended Sales Actions</h3>
-                        <div className="space-y-2.5">
-                          {bi.strategic_insights.map((ins, i) => (
-                            <div key={i} className="text-xs bg-slate-900/70 p-3 rounded-lg border border-slate-800">
-                              <div className="font-bold text-indigo-300">{ins.type}</div>
-                              <div className="text-slate-200 mt-0.5">{ins.finding}</div>
-                              <div className="text-emerald-300 mt-1">Recommended: {ins.recommendation}</div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                {dailyReport && (
-                  <div className="glass rounded-xl p-5">
-                    <div className="flex items-center justify-between mb-3">
-                      <h3 className="text-sm font-bold text-white">
-                        Daily Management Report ({dailyReport.report_date})
-                      </h3>
-                      <Badge className="bg-emerald-950 text-emerald-300 border border-emerald-800">
-                        {formatLabel(dailyReport.delivery_status)}
-                      </Badge>
-                    </div>
-                    <pre className="bg-slate-950/90 border border-slate-800 rounded-lg p-4 text-xs text-slate-200 overflow-x-auto max-h-96 scrollbar-thin leading-relaxed">
-                      {dailyReport.markdown}
-                    </pre>
+                    )}
                   </div>
                 )}
-              </div>
-            )}
+              </main>
+            </>
+          )}
 
-            {/* TAB 4: COMPLIANCE & DEAL DESK LOG */}
-            {tab === "compliance" && (
-              <div className="space-y-4">
-                <div>
-                  <h2 className="text-base font-bold text-white">Compliance, Governance & Deal Desk Audit Log</h2>
-                  <p className="text-xs text-slate-400">
-                    Immutable record of DND opt-out enforcement, commercial discount guardrails, and data verification prompts.
-                  </p>
-                </div>
-
-                <div className="glass rounded-xl overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-900/90 text-slate-400 border-b border-slate-800">
-                      <tr>
-                        <th className="p-3.5">Event Type</th>
-                        <th className="p-3.5">Priority</th>
-                        <th className="p-3.5">Governance Summary</th>
-                        <th className="p-3.5">Account Reference</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800">
-                      {auditFlags.length === 0 && (
-                        <tr>
-                          <td colSpan="4" className="p-6 text-center text-slate-500">
-                            No compliance or Deal Desk events recorded yet.
-                          </td>
-                        </tr>
-                      )}
-                      {auditFlags.map((af) => (
-                        <tr key={af.id} className="hover:bg-slate-900/40">
-                          <td className="p-3.5 font-medium text-white">{formatLabel(af.flag_type)}</td>
-                          <td className="p-3.5">
-                            <Badge className={
-                              af.severity === "high"
-                                ? "bg-rose-950 text-rose-300 border border-rose-800"
-                                : af.severity === "medium"
-                                ? "bg-amber-950 text-amber-300 border border-amber-800"
-                                : "bg-slate-800 text-slate-300 border border-slate-700"
-                            }>
-                              {formatLabel(af.severity)}
-                            </Badge>
-                          </td>
-                          <td className="p-3.5 text-slate-300">{af.details}</td>
-                          <td className="p-3.5 text-slate-400">Account #{af.lead_id || "—"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </main>
-
-          {/* Add Prospect Modal */}
+          {/* Add Lead Modal */}
           {showNewLead && (
             <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
               <form onSubmit={handleCreateLead} className="glass rounded-xl p-5 w-full max-w-md space-y-3.5">
-                <h3 className="text-base font-bold text-white">Add New Enterprise Prospect</h3>
+                <h3 className="text-base font-bold text-white">Add Enterprise Lead</h3>
                 <input
                   required
-                  placeholder="Full Name *"
+                  placeholder="Contact Name *"
                   value={newLead.name}
                   onChange={(e) => setNewLead({ ...newLead, name: e.target.value })}
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
                 />
                 <input
-                  placeholder="Organization (e.g. FinTrust NBFC)"
+                  placeholder="Company Name"
                   value={newLead.company}
                   onChange={(e) => setNewLead({ ...newLead, company: e.target.value })}
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
@@ -897,7 +1668,7 @@
                     <option value="NBFC">NBFC</option>
                     <option value="Fintech">Fintech Lender</option>
                     <option value="Bank">Bank / SFB</option>
-                    <option value="ARC">Asset Reconstruction (ARC)</option>
+                    <option value="ARC">ARC</option>
                   </select>
                 </div>
                 <input
@@ -907,19 +1678,8 @@
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
                 />
                 <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowNewLead(false)}
-                    className="px-3.5 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-300"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white"
-                  >
-                    Create Prospect
-                  </button>
+                  <button type="button" onClick={() => setShowNewLead(false)} className="px-3.5 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-300">Cancel</button>
+                  <button type="submit" className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">Create Lead</button>
                 </div>
               </form>
             </div>

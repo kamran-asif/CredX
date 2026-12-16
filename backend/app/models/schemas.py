@@ -43,6 +43,27 @@ class ChatResponse(BaseModel):
     guardrail_flags: List[str] = []
     opted_out: bool = False
     needs_human_escalation: bool = False
+    human_takeover: bool = False
+
+
+class HumanTakeoverRequest(BaseModel):
+    active: bool
+    ae_name: str = "Rahul Sharma (Senior AE)"
+
+
+class HumanReplyRequest(BaseModel):
+    message: str = Field(..., min_length=1)
+    ae_name: str = "Rahul Sharma (Senior AE)"
+
+
+class DirectSlotBookingRequest(BaseModel):
+    booking_type: str = "demo"  # demo, pilot, callback
+    scheduled_for: str = Field(..., min_length=2)
+    notes: str = ""
+
+
+class DirectOptOutRequest(BaseModel):
+    reason: str = "Unsubscribed via chat privacy control"
 
 
 class FaultConfigUpdate(BaseModel):

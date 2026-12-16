@@ -8,7 +8,7 @@ from openai import OpenAI
 from sqlalchemy.orm import Session
 
 from ..config import ROOT_DIR, fault_config, get_settings
-from ..models.db_models import AuditFlag, Booking, DailyReport, DealDeskRequest, FollowUpTask, Lead, Message
+from ..models.db_models import AuditFlag, Booking, DailyReport, DealDeskRequest, EvaluationRun, FollowUpTask, Lead, Message
 
 REPORTS_DIR = ROOT_DIR / "reports"
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -135,6 +135,17 @@ def compute_bi_metrics(db: Session) -> Dict[str, Any]:
     avg_latency_ms = int(sum(latencies) / max(len(latencies), 1)) if latencies else 0
     p95_latency_ms = int(sorted(latencies)[int(0.95 * (len(latencies) - 1))]) if latencies else 0
     fallback_count = sum(1 for m in assistant_msgs if m.fallback_triggered)
+    api_error_rate_pct = round((fallback_count / max(len(assistant_msgs), 1)) * 100, 2)
+    latest_eval = db.query(EvaluationRun).order_by(EvaluationRun.id.desc()).first()
+    hallucination_rate_pct = 0.0
+    eval_pass_rate_pct = 100.0
+    if latest_eval:
+        try:
+            em = json.loads(latest_eval.metrics_json)
+            hallucination_rate_pct = float(em.get("hallucination_rate_pct", 0.0))
+            eval_pass_rate_pct = float(em.get("overall_pass_rate_pct", 100.0))
+        except Exception:
+            pass
     model_usage = Counter(m.model_used or "unknown" for m in assistant_msgs)
 
     total_pipeline_acv_inr = sum(b.estimated_acv_inr or 0 for b in bookings)
@@ -249,6 +260,9 @@ def compute_bi_metrics(db: Session) -> Dict[str, Any]:
             "cost_per_interaction_usd": cost_per_interaction_usd,
             "cost_per_conversion_usd": cost_per_conversion_usd,
             "fallback_count": fallback_count,
+            "api_error_rate_pct": api_error_rate_pct,
+            "hallucination_rate_pct": hallucination_rate_pct,
+            "eval_pass_rate_pct": eval_pass_rate_pct,
             "model_usage": dict(model_usage),
             "audit_flags_count": len(audit_flags),
         },

@@ -423,6 +423,7 @@ def process_chat_turn(
         conversation_id=conv.id,
         lead_id=lead.id,
         role="user",
+        sender_label=lead.name,
         content=user_message,
         intent=nlu["intent"],
         sentiment=nlu["sentiment"],
@@ -498,6 +499,35 @@ def process_chat_turn(
         )
         model_used = "compliance-guardrail-direct"
         conv.status = "opted_out"
+    elif lead.human_takeover:
+        # Human sales agent has taken over this chat: do not interrupt with AI bot replies
+        new_score, new_prob = score_lead(lead, nlu)
+        lead.qualification_score = new_score
+        lead.conversion_probability = new_prob
+        lead.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        return {
+            "conversation_id": conv.id,
+            "lead_id": lead.id,
+            "reply": "",
+            "intent": nlu["intent"],
+            "sentiment": nlu["sentiment"],
+            "sentiment_score": nlu["sentiment_score"],
+            "qualification_score": lead.qualification_score,
+            "conversion_probability": lead.conversion_probability,
+            "stage": lead.stage,
+            "disposition": lead.disposition,
+            "model_used": "human-agent-active",
+            "latency_ms": int((time.perf_counter() - t0) * 1000),
+            "cost_usd": 0.0,
+            "fallback_triggered": False,
+            "tool_calls": [],
+            "rag_sources": [],
+            "guardrail_flags": ["human_takeover_active"],
+            "opted_out": bool(lead.opted_out),
+            "needs_human_escalation": bool(lead.needs_human_escalation),
+            "human_takeover": True,
+        }
     elif lead.opted_out and nlu["intent"] == "greeting":
         guardrail_flags.append("dnd_profile_inbound_notice")
         reply_text = (
@@ -550,7 +580,8 @@ def process_chat_turn(
                     {"role": "system", "content": _build_lead_context_block(lead, rag_chunks, nlu)},
                 ]
                 for m in history_rows:
-                    messages_payload.append({"role": m.role, "content": m.content})
+                    role_for_llm = "assistant" if m.role in {"assistant", "human_agent"} else ("user" if m.role == "user" else "system")
+                    messages_payload.append({"role": role_for_llm, "content": m.content})
 
                 for _ in range(3):
                     resp = client.chat.completions.create(
@@ -647,6 +678,7 @@ def process_chat_turn(
         conversation_id=conv.id,
         lead_id=lead.id,
         role="assistant",
+        sender_label="Maya AI",
         content=reply_text,
         intent=nlu["intent"],
         sentiment=nlu["sentiment"],
@@ -684,4 +716,5 @@ def process_chat_turn(
         "guardrail_flags": guardrail_flags,
         "opted_out": bool(lead.opted_out),
         "needs_human_escalation": bool(lead.needs_human_escalation),
+        "human_takeover": bool(lead.human_takeover),
     }

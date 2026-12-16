@@ -8,6 +8,7 @@ from ..database import get_db
 from ..models.db_models import (
     AuditFlag,
     Booking,
+    Conversation,
     DailyReport,
     DealDeskRequest,
     EvaluationRun,
@@ -19,7 +20,11 @@ from ..models.schemas import (
     ChatRequest,
     ChatResponse,
     DemoScenarioRunRequest,
+    DirectOptOutRequest,
+    DirectSlotBookingRequest,
     FaultConfigUpdate,
+    HumanReplyRequest,
+    HumanTakeoverRequest,
     LeadCreate,
 )
 from ..services.demo_scenarios import MANDATORY_SCENARIOS, run_demo_scenario, seed_all_mandatory_scenarios
@@ -28,11 +33,12 @@ from ..services.followup_engine import run_autonomous_followup_cycle
 from ..services.rag_service import rag_service
 from ..services.reporting_service import compute_bi_metrics, generate_daily_management_report
 from ..services.sales_agent import process_chat_turn
+from ..services.tools import tool_book_demo_or_pilot, tool_record_opt_out
 
 router = APIRouter(prefix="/api", tags=["CredResolve AI Sales Agent"])
 
 
-def _serialize_lead(l: Lead) -> Dict[str, Any]:
+def _serialize_lead(l: Lead, next_fu: FollowUpTask = None) -> Dict[str, Any]:
     return {
         "id": l.id,
         "name": l.name,
@@ -59,6 +65,10 @@ def _serialize_lead(l: Lead) -> Dict[str, Any]:
         "opted_out": bool(l.opted_out),
         "needs_human_escalation": bool(l.needs_human_escalation),
         "escalation_reason": l.escalation_reason,
+        "human_takeover": bool(l.human_takeover),
+        "assigned_ae": l.assigned_ae,
+        "next_followup_at": next_fu.scheduled_for.isoformat() if next_fu and next_fu.scheduled_for else None,
+        "next_followup_channel": next_fu.channel if next_fu else None,
         "summary": l.summary,
         "last_intent": l.last_intent,
         "last_sentiment": l.last_sentiment,
@@ -95,7 +105,17 @@ def create_lead(payload: LeadCreate, db: Session = Depends(get_db)):
 @router.get("/leads")
 def list_leads(db: Session = Depends(get_db)):
     leads = db.query(Lead).order_by(Lead.updated_at.desc(), Lead.id.desc()).all()
-    return [_serialize_lead(l) for l in leads]
+    pending_fus = (
+        db.query(FollowUpTask)
+        .filter(FollowUpTask.status == "pending")
+        .order_by(FollowUpTask.scheduled_for.asc())
+        .all()
+    )
+    next_fu_map: Dict[int, FollowUpTask] = {}
+    for fu in pending_fus:
+        if fu.lead_id not in next_fu_map:
+            next_fu_map[fu.lead_id] = fu
+    return [_serialize_lead(l, next_fu_map.get(l.id)) for l in leads]
 
 
 @router.get("/leads/{lead_id}")
@@ -109,12 +129,20 @@ def get_lead_detail(lead_id: int, db: Session = Depends(get_db)):
     followups = db.query(FollowUpTask).filter(FollowUpTask.lead_id == lead_id).order_by(FollowUpTask.id.desc()).all()
     deal_desk = db.query(DealDeskRequest).filter(DealDeskRequest.lead_id == lead_id).order_by(DealDeskRequest.id.desc()).all()
 
+    next_fu = (
+        db.query(FollowUpTask)
+        .filter(FollowUpTask.lead_id == lead_id, FollowUpTask.status == "pending")
+        .order_by(FollowUpTask.scheduled_for.asc())
+        .first()
+    )
+
     return {
-        "lead": _serialize_lead(lead),
+        "lead": _serialize_lead(lead, next_fu),
         "messages": [
             {
                 "id": m.id,
                 "role": m.role,
+                "sender_label": m.sender_label,
                 "content": m.content,
                 "intent": m.intent,
                 "sentiment": m.sentiment,
@@ -327,3 +355,122 @@ def restore_lead_consent(lead_id: int, db: Session = Depends(get_db)):
     lead.disposition = "re_engaged_inbound"
     db.commit()
     return _serialize_lead(lead)
+
+
+def _get_or_create_active_conv(db: Session, lead: Lead) -> Conversation:
+    conv = (
+        db.query(Conversation)
+        .filter(Conversation.lead_id == lead.id)
+        .order_by(Conversation.id.desc())
+        .first()
+    )
+    if not conv:
+        conv = Conversation(lead_id=lead.id, channel=lead.preferred_channel or "web_chat", status="active")
+        db.add(conv)
+        db.commit()
+        db.refresh(conv)
+    return conv
+
+
+@router.post("/leads/{lead_id}/takeover")
+def toggle_human_takeover(lead_id: int, payload: HumanTakeoverRequest, db: Session = Depends(get_db)):
+    lead = db.query(Lead).filter(Lead.id == lead_id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    lead.human_takeover = payload.active
+    lead.assigned_ae = payload.ae_name if payload.active else None
+    if payload.active:
+        lead.needs_human_escalation = False
+    conv = _get_or_create_active_conv(db, lead)
+    note = (
+        f"{payload.ae_name} joined the conversation."
+        if payload.active
+        else "Conversation handed back to Maya AI Assistant."
+    )
+    db.add(Message(
+        conversation_id=conv.id,
+        lead_id=lead.id,
+        role="system",
+        sender_label="System",
+        content=note,
+    ))
+    db.commit()
+    return _serialize_lead(lead)
+
+
+@router.post("/leads/{lead_id}/human-reply")
+def send_human_agent_reply(lead_id: int, payload: HumanReplyRequest, db: Session = Depends(get_db)):
+    lead = db.query(Lead).filter(Lead.id == lead_id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    if not lead.human_takeover:
+        lead.human_takeover = True
+        lead.assigned_ae = payload.ae_name
+        lead.needs_human_escalation = False
+    conv = _get_or_create_active_conv(db, lead)
+    msg = Message(
+        conversation_id=conv.id,
+        lead_id=lead.id,
+        role="human_agent",
+        sender_label=payload.ae_name,
+        content=payload.message.strip(),
+        model_used="human-ae",
+    )
+    db.add(msg)
+    db.commit()
+    db.refresh(msg)
+    return {"message_id": msg.id, "sender_label": msg.sender_label, "content": msg.content}
+
+
+@router.post("/leads/{lead_id}/book-slot")
+def book_slot_from_widget(lead_id: int, payload: DirectSlotBookingRequest, db: Session = Depends(get_db)):
+    lead = db.query(Lead).filter(Lead.id == lead_id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    res = tool_book_demo_or_pilot(
+        db=db,
+        lead=lead,
+        booking_type=payload.booking_type,
+        scheduled_for=payload.scheduled_for,
+        notes=payload.notes or "Scheduled directly via chat calendar picker",
+    )
+    conv = _get_or_create_active_conv(db, lead)
+    label_map = {"demo": "Live Product Demo", "pilot": "30-Day Champion-Challenger Pilot", "callback": "Instant Callback"}
+    b_label = label_map.get(res["booking_type"], "Session")
+    db.add(Message(
+        conversation_id=conv.id,
+        lead_id=lead.id,
+        role="assistant",
+        sender_label="Maya AI",
+        content=(
+            f"Your **{b_label}** is confirmed for **{res['scheduled_for']}** (Reference #{res['booking_id']}). "
+            f"Our Solutions team will send the calendar invite to {lead.email or 'your contact details'} shortly."
+        ),
+        intent="booking_conversion",
+        model_used="calendar-booking-tool",
+    ))
+    db.commit()
+    return res
+
+
+@router.post("/leads/{lead_id}/opt-out")
+def opt_out_from_widget(lead_id: int, payload: DirectOptOutRequest, db: Session = Depends(get_db)):
+    lead = db.query(Lead).filter(Lead.id == lead_id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    res = tool_record_opt_out(db, lead, reason=payload.reason)
+    conv = _get_or_create_active_conv(db, lead)
+    db.add(Message(
+        conversation_id=conv.id,
+        lead_id=lead.id,
+        role="assistant",
+        sender_label="Maya AI",
+        content=(
+            f"You have been unsubscribed from all future CredResolve communications, {lead.name}. "
+            f"All scheduled follow-ups have been cancelled. You can re-enable messages anytime from the privacy control below."
+        ),
+        intent="opt_out",
+        model_used="compliance-guardrail-direct",
+    ))
+    db.commit()
+    return res

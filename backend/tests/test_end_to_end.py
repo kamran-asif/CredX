@@ -72,3 +72,48 @@ def test_8_dimension_evaluation_suite():
     assert ev["passed_cases"] == 8, f"Some evals failed: {ev['results']}"
     assert ev["metrics"]["hallucination_rate_pct"] == 0.0
     assert ev["metrics"]["failure_recovery_rate_pct"] == 100.0
+
+
+def test_buyer_widget_calendar_opt_out_and_human_takeover():
+    # 1. Create a fresh buyer session
+    lead = client.post("/api/leads", json={
+        "name": "Aditi Sharma",
+        "company": "FinCrest NBFC",
+        "segment": "NBFC",
+        "email": "aditi@fincrest.in",
+    }).json()
+    lid = lead["id"]
+
+    # 2. Inline calendar slot booking from chat widget
+    book_res = client.post(f"/api/leads/{lid}/book-slot", json={
+        "booking_type": "demo",
+        "scheduled_for": "2026-12-18 at 11:00 AM IST",
+    })
+    assert book_res.status_code == 200
+    assert book_res.json()["booking_type"] == "demo"
+
+    # 3. Human AE takes over chat
+    tk = client.post(f"/api/leads/{lid}/takeover", json={
+        "active": True,
+        "ae_name": "Rahul Sharma (Senior AE)",
+    }).json()
+    assert tk["human_takeover"] is True
+
+    # While human takeover is active, buyer message does NOT trigger Maya AI bot auto-reply
+    chat_during_takeover = client.post("/api/chat", json={
+        "lead_id": lid,
+        "message": "Hi Rahul, can we also review Pennant LMS integration?",
+    }).json()
+    assert chat_during_takeover["human_takeover"] is True
+    assert chat_during_takeover["reply"] == ""
+
+    # Human AE sends direct reply
+    ae_reply = client.post(f"/api/leads/{lid}/human-reply", json={
+        "message": "Absolutely Aditi, I will bring our Solutions Architect to walk through Pennant webhooks.",
+        "ae_name": "Rahul Sharma (Senior AE)",
+    })
+    assert ae_reply.status_code == 200
+
+    # 4. Privacy & Opt-Out control in buyer widget
+    opt_res = client.post(f"/api/leads/{lid}/opt-out", json={"reason": "Buyer widget unsubscribe"}).json()
+    assert opt_res["opted_out"] is True

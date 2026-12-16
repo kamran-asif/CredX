@@ -58,6 +58,8 @@ class Lead(Base):
 
     needs_human_escalation = Column(Boolean, default=False)
     escalation_reason = Column(Text, nullable=True)
+    human_takeover = Column(Boolean, default=False)
+    assigned_ae = Column(String(120), nullable=True)
 
     # Persistent memory summary
     summary = Column(Text, nullable=True)
@@ -94,7 +96,8 @@ class Message(Base):
     id = Column(Integer, primary_key=True, index=True)
     conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=False, index=True)
     lead_id = Column(Integer, ForeignKey("leads.id"), nullable=False, index=True)
-    role = Column(String(20), nullable=False)  # user, assistant, system
+    role = Column(String(20), nullable=False)  # user, assistant, human_agent, system
+    sender_label = Column(String(120), nullable=True)
     content = Column(Text, nullable=False)
 
     # Analytics & AI telemetry
