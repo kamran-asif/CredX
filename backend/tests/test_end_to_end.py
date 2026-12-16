@@ -163,3 +163,20 @@ def test_three_buyer_quick_suggestion_pills():
     assert r3["intent"] == "booking_conversion"
     assert r3["stage"] == "converted"
     assert "pilot" in r3["reply"].lower()
+
+
+def test_four_clickable_showcase_product_cards():
+    lead = client.post("/api/leads", json={"name": "Card Tester", "company": "CardFin", "segment": "NBFC"}).json()
+    lid = lead["id"]
+
+    cards = [
+        ("Share an overview and pricing for Multi-Lingual Voice AI", "voice ai", "1,50,000"),
+        ("Share an overview and pricing for Aayudh Strategy Engine", "aayudh", "3,50,000"),
+        ("Share an overview and pricing for Field Collection OS", "field collection os", "3,50,000"),
+        ("Share an overview and pricing for the 30-Day Champion-Challenger Pilot", "champion-challenger", "75,000"),
+    ]
+    for prompt, expected_kw, expected_price in cards:
+        res = client.post("/api/chat", json={"lead_id": lid, "message": prompt}).json()
+        reply_low = res["reply"].lower()
+        assert expected_kw in reply_low, f"Missing {expected_kw} in {reply_low}"
+        assert expected_price in reply_low, f"Missing {expected_price} in {reply_low}"

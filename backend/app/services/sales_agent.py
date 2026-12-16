@@ -267,11 +267,56 @@ def _resilient_fallback_reply(
             guardrails,
         )
 
-    # 6. Pricing inquiry
+    # 6. Pricing inquiry (including module-specific overview + pricing cards)
     if intent == "pricing_inquiry":
+        msg_low_p = user_message.lower()
         accts = lead.monthly_delinquent_accounts or 40000
         pricing = tool_calculate_roi_and_pricing(accts, lead.target_buckets or "0-90 DPD")
         tool_calls_log.append({"tool": "calculate_roi_and_pricing", "result": pricing})
+
+        if "aayudh" in msg_low_p:
+            return (
+                f"**Aayudh Strategy & Orchestration Engine — Overview & Pricing**\n"
+                f"- **What It Does:** AI propensity & risk-segmentation engine spanning **Pre-Due to 90+ DPD**. Predicts self-cure vs high-risk accounts and dynamically routes borrowers across WhatsApp/SMS, Voice AI, human callers, Field OS, and Legal ODR on a single ledger.\n"
+                f"- **Business Impact:** Eliminates wasted calling spend on self-cure borrowers and lifts net recovery efficiency by 20–35%.\n"
+                f"- **Pricing:** Included natively in our **Scale Plan** (₹3,50,000/month platform fee for 50K–250K accounts; Voice AI at ₹1.80/min, Digital Nudges at ₹0.35/msg) and **Enterprise Plan** (₹7,50,000+/month).\n\n"
+                f"Would you like to test Aayudh routing on your portfolio via our **30-Day Pilot (₹75,000, waived on annual sign-up)**?",
+                tool_calls_log,
+                guardrails,
+            )
+        if "field" in msg_low_p:
+            return (
+                f"**Field Collection OS — Overview & Pricing**\n"
+                f"- **What It Does:** Multi-lingual mobile app for on-ground recovery officers (**61–90+ DPD**) featuring smart beat planning, mandatory GPS-verified visit trails for RBI audits, and instant UPI/BBPS digital receipting.\n"
+                f"- **Business Impact:** **+35% productive visits/agent/day** and zero cash reconciliation leakage.\n"
+                f"- **Pricing:** Included in the **Scale Plan** (₹3,50,000/month platform fee covering Voice AI + Aayudh + Field OS for 50K–250K accounts) and **Enterprise Plan** (₹7,50,000+/month).\n\n"
+                f"How many on-ground field agents or 60+ DPD accounts does {lead.company or 'your team'} currently manage?",
+                tool_calls_log,
+                guardrails,
+            )
+        if "pilot" in msg_low_p or "champion-challenger" in msg_low_p:
+            return (
+                f"**30-Day Champion-Challenger Pilot — Overview & Pricing**\n"
+                f"- **How It Works:** Run CredResolve head-to-head against your existing agency or dialer on **10,000 to 25,000 delinquent accounts** across Digital Nudges + Multi-lingual Voice AI + Aayudh routing. Goes live in **7–10 days** via simple SFTP/CSV sync with zero core-banking changes.\n"
+                f"- **Success Metrics:** Benchmarked on resolution rate uplift, cost per rupee collected, and 100% RBI compliance.\n"
+                f"- **Pilot Fee:** **₹75,000 fixed** for 30 days — **100% credited/waived** when you convert to an annual Growth, Scale, or Enterprise plan.\n\n"
+                f"Shall I schedule a 20-minute pilot scoping call for tomorrow at 11:00 AM IST?",
+                tool_calls_log,
+                guardrails,
+            )
+        if "voice ai" in msg_low_p or "multi-lingual voice" in msg_low_p:
+            return (
+                f"**Multi-Lingual Voice AI Engine — Overview & Pricing**\n"
+                f"- **What It Does:** Conversational Voice AI (**1–90 DPD**) trained on Indian lending calls across **15+ Indian languages & dialects** (Hindi, Hinglish, English, Marathi, Tamil, Telugu, Kannada, Bengali) with **<800ms latency**. Empathetically handles hardship/disputes, captures Promise-to-Pay (PTP) dates, and sends instant UPI payment links within strict 8 AM–7 PM RBI guardrails.\n"
+                f"- **Pricing:**\n"
+                f"  • **Growth Plan (up to 50K accounts/mo):** ₹1,50,000/mo platform fee + **₹2.20/connected Voice AI min** (₹0.45/digital nudge)\n"
+                f"  • **Scale Plan (50K–250K accounts/mo):** ₹3,50,000/mo platform fee + **₹1.80/min** (includes Aayudh + Field OS)\n"
+                f"  • **30-Day Pilot:** **₹75,000** (100% waived on annual conversion).\n\n"
+                f"Would you like me to calculate exact monthly savings for your bounce volume, or book a live Voice AI demo?",
+                tool_calls_log,
+                guardrails,
+            )
+
         return (
             f"{prefix}Based on ~**{pricing['monthly_accounts']:,} monthly delinquent accounts**, our **{pricing['recommended_plan']}** is the best fit:\n"
             f"- **Platform Fee:** ₹{pricing['monthly_platform_fee_inr']:,}/month (up to 10% off on annual commitment)\n"

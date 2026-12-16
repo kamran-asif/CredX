@@ -231,26 +231,53 @@
         setBuyerLeadId(created.id);
       };
 
-      const sendBuyerMessage = async (textToSend) => {
+      const sendBuyerMessage = async (textToSend, overrideLeadId = null) => {
+        const activeId = overrideLeadId || buyerLeadId;
         const msg = (textToSend ?? msgInput).trim();
-        if (!msg || !buyerLeadId || sending) return;
+        if (!msg || !activeId || sending) return;
         setMsgInput("");
         setSending(true);
         try {
           await apiFetch("/chat", {
             method: "POST",
             body: JSON.stringify({
-              lead_id: buyerLeadId,
+              lead_id: activeId,
               message: msg,
               channel: widgetTheme,
             }),
           });
-          await loadBuyerSession(buyerLeadId);
+          await loadBuyerSession(activeId);
         } catch {
           notify("Connection interrupted. Please try sending again.", "error");
         } finally {
           setSending(false);
         }
+      };
+
+      const handleShowcaseCardClick = async (promptText) => {
+        if (sending) return;
+        let targetLeadId = buyerLeadId;
+        if (!targetLeadId) {
+          // Auto-initialize a clean buyer session if they click a product card first
+          const created = await apiFetch("/leads", {
+            method: "POST",
+            body: JSON.stringify({
+              name: startForm.name.trim() || "Enterprise Prospect",
+              company: startForm.company.trim() || "Exploring CredResolve",
+              role: startForm.role || "Head of Collections",
+              segment: startForm.segment || "NBFC",
+              email: startForm.email.trim() || undefined,
+              preferred_channel: widgetTheme,
+            }),
+          });
+          localStorage.setItem("cr_buyer_lead_id", String(created.id));
+          setBuyerLeadId(created.id);
+          targetLeadId = created.id;
+        } else if (buyerDetail?.lead?.opted_out) {
+          notify("Please re-subscribe below to send messages.", "info");
+          return;
+        }
+        await sendBuyerMessage(promptText, targetLeadId);
       };
 
       const handleConfirmSlot = async (e) => {
@@ -321,16 +348,60 @@
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {[
-                ["Multi-Lingual Voice AI", "Natural Hindi, Hinglish & regional recovery calls with sub-800ms latency and PTP capture."],
-                ["Aayudh Strategy Engine", "AI risk segmentation that routes borrowers across digital, voice, field, and legal."],
-                ["Field Collection OS", "Geo-verified visits, beat planning, and instant UPI receipting with zero cash leakage."],
-                ["30-Day Champion-Challenger Pilot", "Benchmark recovery uplift on 10K–25K accounts in under 10 days via simple SFTP sync."],
-              ].map(([title, desc]) => (
-                <div key={title} className="glass rounded-xl p-4">
-                  <div className="text-sm font-bold text-white">{title}</div>
-                  <div className="text-xs text-slate-400 mt-1 leading-relaxed">{desc}</div>
-                </div>
+                [
+                  "Multi-Lingual Voice AI",
+                  "Natural Hindi, Hinglish & regional recovery calls with sub-800ms latency and PTP capture.",
+                  "Share an overview and pricing for Multi-Lingual Voice AI",
+                ],
+                [
+                  "Aayudh Strategy Engine",
+                  "AI risk segmentation that routes borrowers across digital, voice, field, and legal.",
+                  "Share an overview and pricing for Aayudh Strategy Engine",
+                ],
+                [
+                  "Field Collection OS",
+                  "Geo-verified visits, beat planning, and instant UPI receipting with zero cash leakage.",
+                  "Share an overview and pricing for Field Collection OS",
+                ],
+                [
+                  "30-Day Champion-Challenger Pilot",
+                  "Benchmark recovery uplift on 10K–25K accounts in under 10 days via simple SFTP sync.",
+                  "Share an overview and pricing for the 30-Day Champion-Challenger Pilot",
+                ],
+              ].map(([title, desc, cardPrompt]) => (
+                <button
+                  type="button"
+                  key={title}
+                  onClick={() => handleShowcaseCardClick(cardPrompt)}
+                  disabled={sending}
+                  className="glass rounded-xl p-4 text-left group cursor-pointer transition-all duration-200 hover:border-indigo-500/50 hover:shadow-[0_0_24px_rgba(99,102,241,0.18)] hover:-translate-y-0.5 focus:outline-none focus:border-indigo-500/70 disabled:opacity-60"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-white group-hover:text-indigo-300 transition">{title}</span>
+                    <span className="text-xs text-indigo-400 opacity-70 group-hover:opacity-100 group-hover:translate-x-0.5 transition">→</span>
+                  </div>
+                  <div className="text-xs text-slate-400 mt-1.5 leading-relaxed">{desc}</div>
+                  <div className="mt-2.5 text-[11px] font-medium text-cyan-400/80 group-hover:text-cyan-300">
+                    Click for overview &amp; pricing
+                  </div>
+                </button>
               ))}
+            </div>
+
+            {/* Compact 3-Column B2B Credibility Metrics Strip */}
+            <div className="glass rounded-xl px-4 py-3.5 border-slate-700/80 grid grid-cols-3 divide-x divide-slate-800 text-center">
+              <div className="px-2">
+                <div className="text-lg sm:text-xl font-extrabold text-emerald-400">42%</div>
+                <div className="text-[11px] text-slate-400 font-medium mt-0.5">Higher Recovery</div>
+              </div>
+              <div className="px-2">
+                <div className="text-lg sm:text-xl font-extrabold text-cyan-400">&lt;800ms</div>
+                <div className="text-[11px] text-slate-400 font-medium mt-0.5">Voice AI Latency</div>
+              </div>
+              <div className="px-2">
+                <div className="text-lg sm:text-xl font-extrabold text-indigo-400">15+</div>
+                <div className="text-[11px] text-slate-400 font-medium mt-0.5">Indian Languages</div>
+              </div>
             </div>
           </div>
 
