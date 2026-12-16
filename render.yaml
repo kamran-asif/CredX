@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: credresolve-ai-sales-agent
+    runtime: docker
+    plan: free
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_CHAT_MODEL
+        value: gpt-4o-mini
+      - key: OPENAI_COMPLEX_MODEL
+        value: gpt-4o
+      - key: OPENAI_EMBEDDING_MODEL
+        value: text-embedding-3-small
+      - key: APP_ENV
+        value: production
+      - key: AUTO_SCHEDULER_ENABLED
+        value: "true"

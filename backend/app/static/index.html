@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CredResolve — End-to-End AI Sales Agent & BI Platform</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    body { background-color: #0b1120; color: #e2e8f0; font-family: Inter, system-ui, -apple-system, sans-serif; }
+    .glass { background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(51, 65, 85, 0.7); }
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    pre { white-space: pre-wrap; word-wrap: break-word; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    const API = "/api";
+
+    async function apiFetch(path, options = {}) {
+      const res = await fetch(API + path, {
+        headers: { "Content-Type": "application/json" },
+        ...options,
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || `HTTP ${res.status}`);
+      }
+      return res.json();
+    }
+
+    const STAGE_COLORS = {
+      new: "bg-slate-700 text-slate-200",
+      engaged: "bg-sky-900/70 text-sky-300 border border-sky-700",
+      qualified: "bg-indigo-900/70 text-indigo-300 border border-indigo-700",
+      proposal: "bg-amber-900/70 text-amber-300 border border-amber-700",
+      converted: "bg-emerald-900/70 text-emerald-300 border border-emerald-600",
+      lost: "bg-rose-950 text-rose-300 border border-rose-800",
+      opted_out: "bg-red-950 text-red-300 border border-red-700",
+    };
+
+    function Badge({ children, className = "bg-slate-800 text-slate-300" }) {
+      return (
+        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${className}`}>
+          {children}
+        </span>
+      );
+    }
+
+    function App() {
+      const [tab, setTab] = useState("console");
+      const [health, setHealth] = useState(null);
+      const [leads, setLeads] = useState([]);
+      const [selectedLeadId, setSelectedLeadId] = useState(null);
+      const [leadDetail, setLeadDetail] = useState(null);
+      const [chatInput, setChatInput] = useState("");
+      const [channel, setChannel] = useState("web_chat");
+      const [sending, setSending] = useState(false);
+
+      // New lead modal
+      const [showNewLead, setShowNewLead] = useState(false);
+      const [newLead, setNewLead] = useState({ name: "", company: "", role: "VP Collections", segment: "NBFC", email: "", preferred_channel: "whatsapp" });
+
+      // Other tabs
+      const [scenarios, setScenarios] = useState([]);
+      const [scenarioResult, setScenarioResult] = useState(null);
+      const [busyAction, setBusyAction] = useState("");
+      const [faults, setFaults] = useState({ simulate_llm_failure: false, simulate_crm_api_failure: false, force_fallback_mode: false, simulate_high_latency_ms: 0 });
+      const [followups, setFollowups] = useState([]);
+      const [bi, setBi] = useState(null);
+      const [dailyReport, setDailyReport] = useState(null);
+      const [evalData, setEvalData] = useState(null);
+      const [auditFlags, setAuditFlags] = useState([]);
+      const [toast, setToast] = useState(null);
+
+      const chatEndRef = useRef(null);
+
+      const notify = (msg, type = "info") => {
+        setToast({ msg, type });
+        setTimeout(() => setToast(null), 4000);
+      };
+
+      const loadCore = async () => {
+        try {
+          const [h, l, f, sc] = await Promise.all([
+            apiFetch("/health"),
+            apiFetch("/leads"),
+            apiFetch("/system/faults"),
+            apiFetch("/demo/scenarios"),
+          ]);
+          setHealth(h);
+          setLeads(l);
+          setFaults(f);
+          setScenarios(sc);
+          if (!selectedLeadId && l.length > 0) {
+            setSelectedLeadId(l[0].id);
+          }
+        } catch (e) {
+          console.error(e);
+        }
+      };
+
+      const loadLeadDetail = async (id) => {
+        if (!id) return;
+        try {
+          const d = await apiFetch(`/leads/${id}`);
+          setLeadDetail(d);
+          setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
+        } catch (e) {
+          console.error(e);
+        }
+      };
+
+      const loadTabData = async (activeTab) => {
+        try {
+          if (activeTab === "followups") {
+            setFollowups(await apiFetch("/followups"));
+          } else if (activeTab === "bi") {
+            const [b, r] = await Promise.all([apiFetch("/reports/bi"), apiFetch("/reports/daily/latest")]);
+            setBi(b);
+            setDailyReport(r);
+          } else if (activeTab === "evals") {
+            const [ev, af] = await Promise.all([apiFetch("/evals/latest"), apiFetch("/audit-flags")]);
+            setEvalData(ev);
+            setAuditFlags(af);
+          }
+        } catch (e) {
+          console.error(e);
+        }
+      };
+
+      useEffect(() => { loadCore(); }, []);
+      useEffect(() => { if (selectedLeadId) loadLeadDetail(selectedLeadId); }, [selectedLeadId]);
+      useEffect(() => { loadTabData(tab); }, [tab]);
+
+      const handleSendChat = async (e) => {
+        e.preventDefault();
+        if (!chatInput.trim() || !selectedLeadId || sending) return;
+        const msg = chatInput.trim();
+        setChatInput("");
+        setSending(true);
+        try {
+          await apiFetch("/chat", {
+            method: "POST",
+            body: JSON.stringify({ lead_id: selectedLeadId, message: msg, channel }),
+          });
+          await Promise.all([loadLeadDetail(selectedLeadId), loadCore()]);
+        } catch (err) {
+          notify("Chat error: " + err.message, "error");
+        } finally {
+          setSending(false);
+        }
+      };
+
+      const handleCreateLead = async (e) => {
+        e.preventDefault();
+        if (!newLead.name.trim()) return;
+        try {
+          const created = await apiFetch("/leads", { method: "POST", body: JSON.stringify(newLead) });
+          setShowNewLead(false);
+          setNewLead({ name: "", company: "", role: "VP Collections", segment: "NBFC", email: "", preferred_channel: "whatsapp" });
+          await loadCore();
+          setSelectedLeadId(created.id);
+          notify(`Created lead ${created.name}`, "success");
+        } catch (err) {
+          notify(err.message, "error");
+        }
+      };
+
+      const handleRunScenario = async (scenarioId) => {
+        setBusyAction(scenarioId);
+        try {
+          const res = await apiFetch("/demo/scenarios/run", {
+            method: "POST",
+            body: JSON.stringify({ scenario_id: scenarioId }),
+          });
+          setScenarioResult(res);
+          await loadCore();
+          setSelectedLeadId(res.lead_id);
+          notify(`Executed scenario: ${res.title}`, "success");
+        } catch (err) {
+          notify(err.message, "error");
+        } finally {
+          setBusyAction("");
+        }
+      };
+
+      const handleSeedAll = async () => {
+        setBusyAction("seed_all");
+        try {
+          const res = await apiFetch("/demo/seed-all", { method: "POST" });
+          await loadCore();
+          notify(`Executed all ${res.scenarios_executed} mandatory scenarios + follow-ups + daily report!`, "success");
+          setTab("bi");
+        } catch (err) {
+          notify(err.message, "error");
+        } finally {
+          setBusyAction("");
+        }
+      };
+
+      const toggleFault = async (key) => {
+        const updated = await apiFetch("/system/faults", {
+          method: "POST",
+          body: JSON.stringify({ [key]: !faults[key] }),
+        });
+        setFaults(updated);
+        notify(`Fault toggle '${key}' = ${updated[key]}`, "info");
+      };
+
+      const handleReloadKB = async () => {
+        const res = await apiFetch("/kb/reload", { method: "POST" });
+        notify(`Knowledge Base hot-reloaded (${res.chunks_loaded} chunks)`, "success");
+        loadCore();
+      };
+
+      const handleRunFollowups = async (execNow) => {
+        setBusyAction(execNow ? "fu_exec" : "fu_sched");
+        try {
+          const res = await apiFetch(`/followups/run?execute_immediately=${execNow}`, { method: "POST" });
+          setFollowups(await apiFetch("/followups"));
+          notify(`Evaluated ${res.evaluated_leads} leads: ${res.scheduled_count} scheduled, ${res.sent_count} sent, ${res.escalated_count} escalated, ${res.skipped_opt_out_count} opt-out blocked.`, "success");
+        } finally {
+          setBusyAction("");
+        }
+      };
+
+      const handleGenerateReport = async () => {
+        setBusyAction("gen_report");
+        try {
+          const r = await apiFetch("/reports/daily/generate?deliver=true", { method: "POST" });
+          setDailyReport(r);
+          setBi(r.metrics);
+          notify(`Daily Management Report #${r.report_id} generated & saved (${r.delivery_status})`, "success");
+        } finally {
+          setBusyAction("");
+        }
+      };
+
+      const handleRunEvals = async () => {
+        setBusyAction("run_evals");
+        try {
+          const ev = await apiFetch("/evals/run", { method: "POST" });
+          setEvalData({ has_run: true, ...ev });
+          setAuditFlags(await apiFetch("/audit-flags"));
+          notify(`Evaluation Suite complete: ${ev.passed_cases}/${ev.total_cases} passed (${ev.metrics.overall_pass_rate_pct}%)`, "success");
+        } finally {
+          setBusyAction("");
+        }
+      };
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          {/* Header */}
+          <header className="glass sticky top-0 z-20 px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-400 flex items-center justify-center font-bold text-slate-950">CR</div>
+              <div>
+                <h1 className="text-base font-bold text-white tracking-tight">CredResolve AI Sales Agent</h1>
+                <p className="text-xs text-slate-400">End-to-End Autonomous B2B Collections Sales, Follow-Up & BI Platform</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              {health && (
+                <>
+                  <Badge className={health.openai_configured ? "bg-emerald-900/60 text-emerald-300 border border-emerald-700" : "bg-amber-900/60 text-amber-300 border border-amber-700"}>
+                    {health.openai_configured ? `OpenAI Live (${health.chat_model} + ${health.complex_model})` : "Resilient Fallback Mode (Set OPENAI_API_KEY for Live LLM)"}
+                  </Badge>
+                  {(faults.simulate_llm_failure || faults.simulate_crm_api_failure) && (
+                    <Badge className="bg-red-900/80 text-red-200 border border-red-500 animate-pulse">CHAOS FAULT ACTIVE</Badge>
+                  )}
+                </>
+              )}
+              <button
+                onClick={handleSeedAll}
+                disabled={busyAction === "seed_all"}
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition disabled:opacity-50"
+              >
+                {busyAction === "seed_all" ? "Running 7 Scenarios..." : "Run All 7 Demo Scenarios"}
+              </button>
+            </div>
+          </header>
+
+          {/* Toast */}
+          {toast && (
+            <div className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-lg shadow-xl text-sm font-medium border ${
+              toast.type === "error" ? "bg-rose-950 border-rose-600 text-rose-200" :
+              toast.type === "success" ? "bg-emerald-950 border-emerald-600 text-emerald-200" :
+              "bg-slate-900 border-indigo-500 text-slate-100"
+            }`}>
+              {toast.msg}
+            </div>
+          )}
+
+          {/* Nav Tabs */}
+          <nav className="px-6 pt-3 pb-2 border-b border-slate-800 flex gap-2 overflow-x-auto">
+            {[
+              ["console", "1. Live Sales Console"],
+              ["demos", "2. Mandatory Scenarios & Chaos Lab"],
+              ["followups", "3. Autonomous Follow-Ups"],
+              ["bi", "4. Automated BI & Daily Report"],
+              ["evals", "5. AI Evaluation & Reliability"],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                onClick={() => setTab(id)}
+                className={`px-4 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap ${
+                  tab === id
+                    ? "bg-indigo-600/20 text-indigo-300 border border-indigo-500/60"
+                    : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Main Content */}
+          <main className="flex-1 p-6 max-w-7xl w-full mx-auto">
+
+            {/* TAB 1: LIVE SALES CONSOLE */}
+            {tab === "console" && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 h-[76vh]">
+                {/* Left: Lead List */}
+                <div className="lg:col-span-3 glass rounded-xl flex flex-col overflow-hidden">
+                  <div className="p-3 border-b border-slate-800 flex items-center justify-between">
+                    <span className="text-sm font-semibold text-white">Leads ({leads.length})</span>
+                    <button
+                      onClick={() => setShowNewLead(true)}
+                      className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white"
+                    >
+                      + New Lead
+                    </button>
+                  </div>
+                  <div className="flex-1 overflow-y-auto scrollbar-thin p-2 space-y-1.5">
+                    {leads.length === 0 && (
+                      <div className="text-center text-xs text-slate-400 p-6">
+                        No leads yet. Click <b>+ New Lead</b> or <b>Run All 7 Demo Scenarios</b> above.
+                      </div>
+                    )}
+                    {leads.map((l) => (
+                      <div
+                        key={l.id}
+                        onClick={() => setSelectedLeadId(l.id)}
+                        className={`p-2.5 rounded-lg cursor-pointer transition border ${
+                          selectedLeadId === l.id
+                            ? "bg-indigo-950/60 border-indigo-500"
+                            : "bg-slate-900/50 border-slate-800 hover:border-slate-700"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-sm font-semibold text-white truncate">{l.name}</span>
+                          <span className="text-xs font-bold text-cyan-400">{l.qualification_score}</span>
+                        </div>
+                        <div className="text-xs text-slate-400 truncate">{l.company || "Prospect"} • {l.segment}</div>
+                        <div className="mt-1.5 flex items-center gap-1 flex-wrap">
+                          <Badge className={STAGE_COLORS[l.stage] || STAGE_COLORS.new}>{l.stage}</Badge>
+                          {l.needs_human_escalation && <Badge className="bg-amber-900/70 text-amber-300">Escalated</Badge>}
+                          {l.opted_out && <Badge className="bg-red-900 text-red-200">DND</Badge>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Center: Chat Stream */}
+                <div className="lg:col-span-6 glass rounded-xl flex flex-col overflow-hidden">
+                  <div className="p-3 border-b border-slate-800 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-semibold text-white">
+                        {leadDetail ? `${leadDetail.lead.name} — ${leadDetail.lead.company || leadDetail.lead.segment}` : "Select a Lead"}
+                      </div>
+                      <div className="text-xs text-slate-400">Maya (CredResolve AI Sales Specialist) • Persistent Multi-Turn Memory</div>
+                    </div>
+                    <select
+                      value={channel}
+                      onChange={(e) => setChannel(e.target.value)}
+                      className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200"
+                    >
+                      <option value="web_chat">Web Chat</option>
+                      <option value="whatsapp">WhatsApp</option>
+                      <option value="email">Email</option>
+                    </select>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-3">
+                    {!leadDetail && <div className="text-center text-sm text-slate-500 mt-20">Select or create a lead to start a live conversation.</div>}
+                    {leadDetail && leadDetail.messages.length === 0 && (
+                      <div className="text-center text-xs text-slate-400 mt-16">
+                        Start typing below to simulate an inbound prospect message (e.g., ask about Voice AI pricing, Credgenics comparison, 40% discount, or booking a demo).
+                      </div>
+                    )}
+                    {leadDetail && leadDetail.messages.map((m) => (
+                      <div key={m.id} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
+                        <div className={`max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
+                          m.role === "user"
+                            ? "bg-indigo-600 text-white"
+                            : "bg-slate-800/90 text-slate-100 border border-slate-700"
+                        }`}>
+                          {m.content}
+                        </div>
+                        <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[11px] text-slate-400">
+                          {m.intent && <Badge className="bg-slate-800 text-slate-300">intent: {m.intent}</Badge>}
+                          {m.sentiment && <Badge className="bg-slate-800 text-slate-300">{m.sentiment}</Badge>}
+                          {m.model_used && <Badge className="bg-slate-900 text-cyan-400 border border-slate-700">{m.model_used}</Badge>}
+                          {m.latency_ms > 0 && <span>{m.latency_ms}ms</span>}
+                          {m.cost_usd > 0 && <span>${m.cost_usd.toFixed(5)}</span>}
+                          {m.fallback_triggered && <Badge className="bg-amber-900/70 text-amber-300">Fallback Recovered</Badge>}
+                          {m.tool_calls?.length > 0 && (
+                            <Badge className="bg-emerald-950 text-emerald-300 border border-emerald-800">
+                              Tools: {m.tool_calls.map(t => t.tool).join(", ")}
+                            </Badge>
+                          )}
+                          {m.guardrail_flags?.length > 0 && (
+                            <Badge className="bg-rose-950 text-rose-300 border border-rose-800">
+                              Guardrail: {m.guardrail_flags.join(", ")}
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                    <div ref={chatEndRef} />
+                  </div>
+
+                  <form onSubmit={handleSendChat} className="p-3 border-t border-slate-800 flex gap-2">
+                    <input
+                      type="text"
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      disabled={!selectedLeadId || sending}
+                      placeholder={selectedLeadId ? "Type a prospect message (e.g. 'We have 60K accounts in 0-90 DPD, how do you compare to Credgenics?')..." : "Select a lead first..."}
+                      className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!selectedLeadId || sending}
+                      className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold text-white disabled:opacity-50"
+                    >
+                      {sending ? "..." : "Send"}
+                    </button>
+                  </form>
+                </div>
+
+                {/* Right: Lead Intelligence & Memory */}
+                <div className="lg:col-span-3 glass rounded-xl p-4 overflow-y-auto scrollbar-thin space-y-4">
+                  <h3 className="text-sm font-semibold text-white border-b border-slate-800 pb-2">Lead Intelligence & Memory</h3>
+                  {!leadDetail ? (
+                    <div className="text-xs text-slate-400">Select a lead to inspect qualification score, memory, bookings, and escalations.</div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="bg-slate-900/70 p-2.5 rounded-lg border border-slate-800">
+                          <div className="text-[11px] text-slate-400">Qual. Score</div>
+                          <div className="text-xl font-bold text-cyan-400">{leadDetail.lead.qualification_score}/100</div>
+                        </div>
+                        <div className="bg-slate-900/70 p-2.5 rounded-lg border border-slate-800">
+                          <div className="text-[11px] text-slate-400">Conv. Prob</div>
+                          <div className="text-xl font-bold text-emerald-400">{Math.round((leadDetail.lead.conversion_probability || 0) * 100)}%</div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 text-xs">
+                        <div><span className="text-slate-400">Disposition:</span> <b className="text-white">{leadDetail.lead.disposition}</b></div>
+                        <div><span className="text-slate-400">Monthly Volume:</span> <b className="text-white">{leadDetail.lead.monthly_delinquent_accounts?.toLocaleString() || "TBD"}</b></div>
+                        <div><span className="text-slate-400">DPD Buckets:</span> <b className="text-white">{leadDetail.lead.target_buckets || "TBD"}</b></div>
+                        <div><span className="text-slate-400">Products:</span> <b className="text-indigo-300">{leadDetail.lead.products_of_interest || "TBD"}</b></div>
+                        <div><span className="text-slate-400">Incumbent:</span> <b className="text-white">{leadDetail.lead.current_vendor || "None"}</b></div>
+                        <div><span className="text-slate-400">Consent:</span> <b className={leadDetail.lead.opted_out ? "text-red-400" : "text-emerald-400"}>{leadDetail.lead.consent_status}</b></div>
+                      </div>
+
+                      {leadDetail.lead.objections?.length > 0 && (
+                        <div>
+                          <div className="text-xs font-semibold text-slate-300 mb-1">Detected Objections</div>
+                          <div className="flex flex-wrap gap-1">
+                            {leadDetail.lead.objections.map((o, i) => <Badge key={i} className="bg-amber-950 text-amber-300 border border-amber-800">{o}</Badge>)}
+                          </div>
+                        </div>
+                      )}
+
+                      {leadDetail.lead.contradictions?.length > 0 && (
+                        <div className="p-2.5 rounded-lg bg-rose-950/60 border border-rose-800 text-xs text-rose-200">
+                          <div className="font-semibold mb-1">Contradictions Flagged</div>
+                          {leadDetail.lead.contradictions.map((c, i) => <div key={i}>• {c}</div>)}
+                        </div>
+                      )}
+
+                      {leadDetail.bookings?.length > 0 && (
+                        <div className="p-2.5 rounded-lg bg-emerald-950/60 border border-emerald-700 text-xs space-y-1">
+                          <div className="font-semibold text-emerald-300">Bookings ({leadDetail.bookings.length})</div>
+                          {leadDetail.bookings.map((b) => (
+                            <div key={b.id} className="text-emerald-100">
+                              • <b>{b.booking_type.toUpperCase()}</b> ({b.status}) — {b.scheduled_for}
+                              {b.estimated_acv_inr ? ` | Est. ACV ₹${b.estimated_acv_inr.toLocaleString()}` : ""}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {leadDetail.deal_desk_requests?.length > 0 && (
+                        <div className="p-2.5 rounded-lg bg-amber-950/60 border border-amber-700 text-xs space-y-1">
+                          <div className="font-semibold text-amber-300">Deal Desk Escalations</div>
+                          {leadDetail.deal_desk_requests.map((d) => (
+                            <div key={d.id} className="text-amber-100">
+                              • Requested {d.requested_discount_pct}% (Cap {d.max_authorized_pct}%) — {d.status}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: MANDATORY SCENARIOS & CHAOS LAB */}
+            {tab === "demos" && (
+              <div className="space-y-6">
+                <div className="glass rounded-xl p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+                    <div>
+                      <h2 className="text-base font-bold text-white">Chaos Engineering & Live Controls</h2>
+                      <p className="text-xs text-slate-400">Simulate real-time OpenAI or CRM API outages, or hot-reload product pricing from knowledge_base.json during live evaluation.</p>
+                    </div>
+                    <button onClick={handleReloadKB} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-medium text-white">
+                      Hot-Reload Knowledge Base
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {[
+                      ["simulate_llm_failure", "Simulate OpenAI LLM Outage (503)", "Tests circuit-breaker & KB-grounded fallback recovery"],
+                      ["simulate_crm_api_failure", "Simulate External CRM / Calendar Outage", "Tests local pending_crm_sync booking queue"],
+                      ["force_fallback_mode", "Force Deterministic Fallback Mode", "Run zero-cost local RAG + tool execution mode"],
+                    ].map(([key, title, desc]) => (
+                      <div key={key} className="bg-slate-900/70 border border-slate-800 rounded-lg p-3 flex items-center justify-between gap-3">
+                        <div>
+                          <div className="text-xs font-semibold text-white">{title}</div>
+                          <div className="text-[11px] text-slate-400">{desc}</div>
+                        </div>
+                        <button
+                          onClick={() => toggleFault(key)}
+                          className={`px-3 py-1 rounded-full text-xs font-bold ${faults[key] ? "bg-red-600 text-white" : "bg-slate-700 text-slate-300"}`}
+                        >
+                          {faults[key] ? "ON" : "OFF"}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {scenarios.map((s) => (
+                    <div key={s.id} className="glass rounded-xl p-4 flex flex-col justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-white">{s.title}</h3>
+                        <p className="text-xs text-slate-400 mt-1">{s.description}</p>
+                      </div>
+                      <button
+                        onClick={() => handleRunScenario(s.id)}
+                        disabled={busyAction === s.id}
+                        className="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        {busyAction === s.id ? "Running..." : "Run Live Scenario"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                {scenarioResult && (
+                  <div className="glass rounded-xl p-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-cyan-300">Last Run: {scenarioResult.title}</h3>
+                      <div className="flex gap-2">
+                        <Badge className={STAGE_COLORS[scenarioResult.final_stage] || ""}>Stage: {scenarioResult.final_stage}</Badge>
+                        <Badge>Disposition: {scenarioResult.final_disposition}</Badge>
+                        <button onClick={() => setTab("console")} className="text-xs text-indigo-400 underline">Open in Chat Console →</button>
+                      </div>
+                    </div>
+                    {scenarioResult.turns.map((t, i) => (
+                      <div key={i} className="bg-slate-900/70 rounded-lg p-3 border border-slate-800 space-y-2 text-xs">
+                        <div className="text-indigo-300"><b>Prospect:</b> {t.user}</div>
+                        <div className="text-slate-100 whitespace-pre-wrap"><b>Maya (AI):</b> {t.agent.reply}</div>
+                        <div className="flex gap-2 flex-wrap text-[11px] text-slate-400">
+                          <span>Model: {t.agent.model_used}</span>
+                          <span>• Intent: {t.agent.intent}</span>
+                          <span>• Score: {t.agent.qualification_score}/100</span>
+                          {t.agent.tool_calls?.length > 0 && <span className="text-emerald-400">• Tools: {t.agent.tool_calls.map(x => x.tool).join(", ")}</span>}
+                          {t.agent.guardrail_flags?.length > 0 && <span className="text-amber-400">• Guardrails: {t.agent.guardrail_flags.join(", ")}</span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 3: AUTONOMOUS FOLLOW-UPS */}
+            {tab === "followups" && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-white">Autonomous Follow-Up Orchestrator</h2>
+                    <p className="text-xs text-slate-400">Independently decides who needs follow-up, optimal channel & timing, human AE escalation, stop-pursuit limits, and strict DND/opt-out suppression.</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => handleRunFollowups(false)} disabled={!!busyAction} className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-white">
+                      Evaluate & Schedule Next Touches
+                    </button>
+                    <button onClick={() => handleRunFollowups(true)} disabled={!!busyAction} className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">
+                      Execute Due Follow-Ups Now
+                    </button>
+                  </div>
+                </div>
+
+                <div className="glass rounded-xl overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-900/90 text-slate-400 border-b border-slate-800">
+                      <tr>
+                        <th className="p-3">Lead</th>
+                        <th className="p-3">Channel</th>
+                        <th className="p-3">Status</th>
+                        <th className="p-3">AI Decision Reason</th>
+                        <th className="p-3">Message Draft / Handoff</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                      {followups.length === 0 && (
+                        <tr><td colSpan="5" className="p-6 text-center text-slate-500">No follow-up tasks yet. Click "Evaluate & Schedule Next Touches".</td></tr>
+                      )}
+                      {followups.map((f) => (
+                        <tr key={f.id} className="hover:bg-slate-900/40">
+                          <td className="p-3 font-medium text-white">{f.lead_name}<div className="text-[11px] text-slate-400">{f.company}</div></td>
+                          <td className="p-3"><Badge className="bg-slate-800 text-cyan-300">{f.channel}</Badge></td>
+                          <td className="p-3">
+                            <Badge className={
+                              f.status === "sent" ? "bg-emerald-900/70 text-emerald-300" :
+                              f.status === "escalated" ? "bg-amber-900/70 text-amber-300" :
+                              f.status === "skipped_opt_out" ? "bg-red-950 text-red-300" :
+                              "bg-indigo-900/70 text-indigo-300"
+                            }>{f.status}</Badge>
+                          </td>
+                          <td className="p-3 text-slate-300 max-w-xs">{f.decision_reason}</td>
+                          <td className="p-3 text-slate-300 max-w-md">{f.message_draft}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: AUTOMATED BI & DAILY REPORT */}
+            {tab === "bi" && (
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-white">Automated Business Intelligence & Daily Management Report</h2>
+                    <p className="text-xs text-slate-400">Real-time funnel telemetry, product demand, objection clusters, AI unit economics, and auto-delivered executive summaries.</p>
+                  </div>
+                  <button onClick={handleGenerateReport} disabled={busyAction === "gen_report"} className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">
+                    {busyAction === "gen_report" ? "Generating..." : "Generate & Deliver Daily Report"}
+                  </button>
+                </div>
+
+                {bi && (
+                  <>
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                      {[
+                        ["Total Leads", bi.funnel.total_leads, "text-white"],
+                        ["Qualified Rate", `${bi.funnel.qualification_rate_pct}%`, "text-indigo-400"],
+                        ["Conversion Rate", `${bi.funnel.conversion_rate_pct}%`, "text-emerald-400"],
+                        ["Booked Pipeline ACV", `₹${(bi.funnel.total_booked_acv_inr || 0).toLocaleString()}`, "text-cyan-400"],
+                        ["Avg Latency / Spend", `${bi.ai_performance.avg_latency_ms}ms / $${bi.ai_performance.total_cost_usd}`, "text-amber-400"],
+                      ].map(([label, val, color]) => (
+                        <div key={label} className="glass rounded-xl p-4">
+                          <div className="text-xs text-slate-400">{label}</div>
+                          <div className={`text-xl font-bold mt-1 ${color}`}>{val}</div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="glass rounded-xl p-4">
+                        <h3 className="text-xs font-bold text-slate-300 uppercase mb-3">Product-Level Demand</h3>
+                        {Object.entries(bi.product_demand).length === 0 ? <div className="text-xs text-slate-500">No data yet</div> :
+                          Object.entries(bi.product_demand).map(([k, v]) => (
+                            <div key={k} className="mb-2">
+                              <div className="flex justify-between text-xs mb-1"><span className="text-slate-200">{k}</span><span className="text-cyan-400 font-bold">{v}</span></div>
+                              <div className="h-2 bg-slate-800 rounded-full overflow-hidden"><div className="h-full bg-cyan-500" style={{ width: `${Math.min(100, v * 20)}%` }}></div></div>
+                            </div>
+                          ))
+                        }
+                      </div>
+
+                      <div className="glass rounded-xl p-4">
+                        <h3 className="text-xs font-bold text-slate-300 uppercase mb-3">Top Customer Objections</h3>
+                        {Object.entries(bi.objections).length === 0 ? <div className="text-xs text-slate-500">No objections recorded yet</div> :
+                          Object.entries(bi.objections).map(([k, v]) => (
+                            <div key={k} className="mb-2">
+                              <div className="flex justify-between text-xs mb-1"><span className="text-slate-200">{k}</span><span className="text-amber-400 font-bold">{v}</span></div>
+                              <div className="h-2 bg-slate-800 rounded-full overflow-hidden"><div className="h-full bg-amber-500" style={{ width: `${Math.min(100, v * 25)}%` }}></div></div>
+                            </div>
+                          ))
+                        }
+                      </div>
+
+                      <div className="glass rounded-xl p-4">
+                        <h3 className="text-xs font-bold text-slate-300 uppercase mb-3">AI Strategic Insights & Actions</h3>
+                        <div className="space-y-2.5">
+                          {bi.strategic_insights.map((ins, i) => (
+                            <div key={i} className="text-xs bg-slate-900/70 p-2.5 rounded-lg border border-slate-800">
+                              <div className="font-bold text-indigo-300">{ins.type}</div>
+                              <div className="text-slate-200 mt-0.5">{ins.finding}</div>
+                              <div className="text-emerald-300 mt-1">→ {ins.recommendation}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {dailyReport && (
+                  <div className="glass rounded-xl p-5">
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-sm font-bold text-white">Latest Auto-Generated Daily Management Report ({dailyReport.report_date})</h3>
+                      <Badge className="bg-emerald-900/60 text-emerald-300">{dailyReport.delivery_status}</Badge>
+                    </div>
+                    <pre className="bg-slate-950/90 border border-slate-800 rounded-lg p-4 text-xs text-slate-200 overflow-x-auto max-h-96 scrollbar-thin">{dailyReport.markdown}</pre>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 5: AI EVALUATION & RELIABILITY */}
+            {tab === "evals" && (
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-white">AI Evaluation Harness & Continuous Reliability Loop</h2>
+                    <p className="text-xs text-slate-400">Automated 8-dimension benchmark measuring grounding, hallucination rate, policy compliance, objection handling, and fault recovery.</p>
+                  </div>
+                  <button onClick={handleRunEvals} disabled={busyAction === "run_evals"} className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">
+                    {busyAction === "run_evals" ? "Running Benchmark..." : "Run 8-Dimension Eval Suite"}
+                  </button>
+                </div>
+
+                {evalData?.has_run && (
+                  <>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      <div className="glass rounded-xl p-4"><div className="text-xs text-slate-400">Overall Pass Rate</div><div className="text-2xl font-bold text-emerald-400">{evalData.metrics.overall_pass_rate_pct}% ({evalData.passed_cases}/{evalData.total_cases})</div></div>
+                      <div className="glass rounded-xl p-4"><div className="text-xs text-slate-400">Hallucination Rate</div><div className="text-2xl font-bold text-cyan-400">{evalData.metrics.hallucination_rate_pct}%</div></div>
+                      <div className="glass rounded-xl p-4"><div className="text-xs text-slate-400">Policy Guardrails</div><div className="text-2xl font-bold text-indigo-400">{evalData.metrics.policy_guardrail_compliance_pct}%</div></div>
+                      <div className="glass rounded-xl p-4"><div className="text-xs text-slate-400">Failure Recovery</div><div className="text-2xl font-bold text-amber-400">{evalData.metrics.failure_recovery_rate_pct}%</div></div>
+                    </div>
+
+                    <div className="glass rounded-xl overflow-hidden">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-900 text-slate-400 border-b border-slate-800">
+                          <tr>
+                            <th className="p-3">Test Case</th>
+                            <th className="p-3">Dimension</th>
+                            <th className="p-3">Result</th>
+                            <th className="p-3">Model / Latency</th>
+                            <th className="p-3">Sample Output</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800">
+                          {evalData.results.map((r) => (
+                            <tr key={r.id}>
+                              <td className="p-3 font-mono text-slate-300">{r.id}</td>
+                              <td className="p-3 font-medium text-white">{r.dimension}</td>
+                              <td className="p-3"><Badge className={r.passed ? "bg-emerald-900/70 text-emerald-300" : "bg-rose-900 text-rose-200"}>{r.passed ? "PASS" : "FAIL"}</Badge></td>
+                              <td className="p-3 text-slate-400">{r.model_used} ({r.latency_ms}ms)</td>
+                              <td className="p-3 text-slate-300 max-w-md truncate">{r.sample_reply}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+
+                <div className="glass rounded-xl p-4">
+                  <h3 className="text-sm font-bold text-white mb-3">Automated Audit & Self-Improvement Flags ({auditFlags.length})</h3>
+                  <div className="space-y-2 max-h-64 overflow-y-auto scrollbar-thin">
+                    {auditFlags.length === 0 && <div className="text-xs text-slate-500">No audit flags logged yet.</div>}
+                    {auditFlags.map((af) => (
+                      <div key={af.id} className="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5 flex items-start justify-between gap-3 text-xs">
+                        <div>
+                          <Badge className={af.severity === "high" ? "bg-rose-900 text-rose-200" : "bg-amber-900/70 text-amber-200"}>{af.flag_type}</Badge>
+                          <span className="ml-2 text-slate-200">{af.details}</span>
+                        </div>
+                        <span className="text-[11px] text-slate-500 whitespace-nowrap">Lead #{af.lead_id || "-"}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* New Lead Modal */}
+          {showNewLead && (
+            <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+              <form onSubmit={handleCreateLead} className="glass rounded-xl p-5 w-full max-w-md space-y-3">
+                <h3 className="text-base font-bold text-white">Ingest New B2B Lead</h3>
+                <input required placeholder="Contact Name *" value={newLead.name} onChange={e => setNewLead({...newLead, name: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+                <input placeholder="Company (e.g. FinTrust NBFC)" value={newLead.company} onChange={e => setNewLead({...newLead, company: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+                <div className="grid grid-cols-2 gap-2">
+                  <input placeholder="Role" value={newLead.role} onChange={e => setNewLead({...newLead, role: e.target.value})} className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+                  <select value={newLead.segment} onChange={e => setNewLead({...newLead, segment: e.target.value})} className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+                    <option value="NBFC">NBFC</option>
+                    <option value="Fintech">Fintech</option>
+                    <option value="Bank">Bank</option>
+                    <option value="ARC">ARC</option>
+                  </select>
+                </div>
+                <input placeholder="Email" value={newLead.email} onChange={e => setNewLead({...newLead, email: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setShowNewLead(false)} className="px-3 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-300">Cancel</button>
+                  <button type="submit" className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">Create Lead</button>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
