@@ -125,6 +125,15 @@
       }
     }
 
+    function formatMsgTime(iso) {
+      try {
+        const d = iso ? new Date(iso) : new Date();
+        return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+      } catch {
+        return "Now";
+      }
+    }
+
     function formatProductList(csv) {
       if (!csv) return [];
       return csv.split(",").map((s) => s.trim()).filter(Boolean).map(formatLabel);
@@ -407,34 +416,51 @@
 
           {/* Right: Clean Buyer Chat Widget / WhatsApp Simulator */}
           <div className="lg:col-span-6">
-            <div className={`rounded-2xl overflow-hidden shadow-2xl border flex flex-col h-[72vh] ${
-              isWhatsApp ? "border-emerald-800/80 wa-bg" : "glass border-slate-700"
+            <div className={`rounded-2xl overflow-hidden shadow-2xl border flex flex-col h-[72vh] transition-colors duration-200 ${
+              isWhatsApp ? "border-[#2a3942] bg-[#0b141a]" : "glass border-slate-700"
             }`}>
               {/* Widget Header */}
-              <div className={`px-4 py-3 flex items-center justify-between gap-2 ${
-                isWhatsApp ? "bg-emerald-900/90 border-b border-emerald-800" : "bg-slate-900/95 border-b border-slate-800"
+              <div className={`px-4 py-3 flex items-center justify-between gap-2 transition-colors ${
+                isWhatsApp ? "bg-[#202c33] border-b border-[#2a3942]" : "bg-slate-900/95 border-b border-slate-800"
               }`}>
                 <div className="flex items-center gap-2.5">
-                  <div className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs ${
-                    isWhatsApp ? "bg-emerald-400 text-slate-950" : "bg-indigo-500 text-white"
+                  <div className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shadow ${
+                    isWhatsApp ? "bg-[#00a884] text-slate-950" : "bg-indigo-500 text-white"
                   }`}>
-                    {buyerDetail?.lead?.human_takeover ? "AE" : "CR"}
+                    {buyerDetail?.lead?.human_takeover ? "AE" : isWhatsApp ? "WA" : "CR"}
                   </div>
                   <div>
-                    <div className="text-sm font-bold text-white">
-                      {buyerDetail?.lead?.human_takeover
-                        ? buyerDetail.lead.assigned_ae || "CredResolve Account Executive"
-                        : "Maya • CredResolve Product Specialist"}
-                    </div>
-                    <div className="text-[11px] text-emerald-300 flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                      {buyerDetail?.lead?.human_takeover ? "Live Human Specialist Connected" : "Online • Replies Instantly"}
-                    </div>
+                    {isWhatsApp ? (
+                      <>
+                        <div className="text-sm font-bold text-[#e9edef] flex items-center gap-1.5">
+                          <span>CredResolve Official</span>
+                          <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#00a884] text-[10px] text-slate-950 font-extrabold" title="Verified Business">✓</span>
+                        </div>
+                        <div className="text-[11px] text-[#8696a0] flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#00a884]"></span>
+                          <span>
+                            Business Account • {buyerDetail?.lead?.human_takeover ? (buyerDetail.lead.assigned_ae || "Live Specialist") : "Maya AI Online"}
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-sm font-bold text-white">
+                          {buyerDetail?.lead?.human_takeover
+                            ? buyerDetail.lead.assigned_ae || "CredResolve Account Executive"
+                            : "Maya • CredResolve Product Specialist"}
+                        </div>
+                        <div className="text-[11px] text-emerald-300 flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                          {buyerDetail?.lead?.human_takeover ? "Live Human Specialist Connected" : "Online • Replies Instantly"}
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  <div className="bg-slate-950/60 p-0.5 rounded-lg border border-slate-700/70 flex text-[11px]">
+                  <div className="bg-slate-950/70 p-0.5 rounded-lg border border-slate-700/70 flex text-[11px]">
                     <button
                       onClick={() => setWidgetTheme("web_chat")}
                       className={`px-2.5 py-1 rounded-md font-medium transition ${
@@ -446,7 +472,7 @@
                     <button
                       onClick={() => setWidgetTheme("whatsapp")}
                       className={`px-2.5 py-1 rounded-md font-medium transition ${
-                        isWhatsApp ? "bg-emerald-600 text-white" : "text-slate-300 hover:text-white"
+                        isWhatsApp ? "bg-[#00a884] text-slate-950 font-semibold" : "text-slate-300 hover:text-white"
                       }`}
                     >
                       WhatsApp
@@ -455,7 +481,11 @@
                   {buyerLeadId && (
                     <button
                       onClick={() => setShowScheduler(!showScheduler)}
-                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-xs font-semibold"
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                        isWhatsApp
+                          ? "bg-[#00a884]/15 hover:bg-[#00a884]/25 border-[#00a884]/50 text-[#00a884]"
+                          : "bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200"
+                      }`}
                     >
                       {showScheduler ? "Close Calendar" : "Book Slot / Callback"}
                     </button>
@@ -515,11 +545,24 @@
                 </form>
               ) : (
                 <>
-                  <div className="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-3">
+                  <div className={`flex-1 overflow-y-auto scrollbar-thin p-4 space-y-3 ${isWhatsApp ? "wa-bg" : ""}`}>
+                    {/* WhatsApp Verified Business Banner */}
+                    {isWhatsApp && (
+                      <div className="text-center mb-2">
+                        <span className="inline-block px-3 py-1.5 rounded-lg bg-[#182229] border border-[#2a3942] text-[11px] text-[#ffd279] shadow-sm">
+                          This chat is with the official WhatsApp Business account of <b>CredResolve</b>.
+                        </span>
+                      </div>
+                    )}
+
                     {/* Welcome prompt if empty */}
                     {(!buyerDetail || buyerDetail.messages.length === 0) && (
                       <div className="space-y-3">
-                        <div className="max-w-[85%] rounded-2xl rounded-bl-sm px-4 py-3 text-sm bg-slate-800/95 text-slate-100 border border-slate-700">
+                        <div className={`max-w-[85%] px-4 py-3 text-sm ${
+                          isWhatsApp
+                            ? "rounded-xl rounded-tl-none bg-[#202c33] text-[#e9edef] border border-[#2a3942] shadow"
+                            : "rounded-2xl rounded-bl-sm bg-slate-800/95 text-slate-100 border border-slate-700"
+                        }`}>
                           Hi {buyerDetail?.lead?.name || "there"}! Welcome to CredResolve. Ask me anything about our collections stack, or tap one of the quick prompts below to get started.
                         </div>
                       </div>
@@ -530,7 +573,11 @@
                       if (m.role === "system") {
                         return (
                           <div key={m.id} className="text-center">
-                            <span className="inline-block px-3 py-1 rounded-full bg-slate-900/90 border border-slate-700 text-[11px] text-slate-300">
+                            <span className={`inline-block px-3 py-1 rounded-lg text-[11px] ${
+                              isWhatsApp
+                                ? "bg-[#182229] border border-[#2a3942] text-[#8696a0]"
+                                : "rounded-full bg-slate-900/90 border border-slate-700 text-slate-300"
+                            }`}>
                               {m.content}
                             </span>
                           </div>
@@ -540,21 +587,40 @@
                       const isHumanAE = m.role === "human_agent";
                       return (
                         <div key={m.id} className={`flex flex-col ${isBuyer ? "items-end" : "items-start"}`}>
-                          {!isBuyer && (
+                          {!isBuyer && !isWhatsApp && (
                             <span className="text-[11px] text-slate-400 mb-0.5 px-1">
                               {isHumanAE ? m.sender_label || "Account Executive" : "Maya • CredResolve"}
                             </span>
                           )}
-                          <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
+                          <div className={`max-w-[85%] px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap shadow-sm ${
                             isBuyer
                               ? isWhatsApp
-                                ? "bg-emerald-700 text-white rounded-br-sm"
-                                : "bg-indigo-600 text-white rounded-br-sm"
+                                ? "bg-[#005c4b] text-[#e9edef] rounded-xl rounded-tr-none"
+                                : "bg-indigo-600 text-white rounded-2xl rounded-br-sm"
                               : isHumanAE
-                              ? "bg-amber-950/80 text-amber-100 border border-amber-700/80 rounded-bl-sm"
-                              : "bg-slate-800/95 text-slate-100 border border-slate-700/80 rounded-bl-sm"
+                              ? isWhatsApp
+                                ? "bg-[#202c33] text-[#e9edef] border border-amber-500/50 rounded-xl rounded-tl-none"
+                                : "bg-amber-950/80 text-amber-100 border border-amber-700/80 rounded-2xl rounded-bl-sm"
+                              : isWhatsApp
+                              ? "bg-[#202c33] text-[#e9edef] border border-[#2a3942] rounded-xl rounded-tl-none"
+                              : "bg-slate-800/95 text-slate-100 border border-slate-700/80 rounded-2xl rounded-bl-sm"
                           }`}>
-                            {renderRichText(m.content)}
+                            {!isBuyer && isWhatsApp && (
+                              <div className={`text-[11px] font-bold mb-1 ${isHumanAE ? "text-amber-400" : "text-[#00a884]"}`}>
+                                {isHumanAE ? m.sender_label || "Account Executive" : "CredResolve Official • Maya"}
+                              </div>
+                            )}
+                            <div>{renderRichText(m.content)}</div>
+                            {isWhatsApp && (
+                              <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#8696a0] select-none">
+                                <span>{formatMsgTime(m.created_at)}</span>
+                                {isBuyer && (
+                                  <span className="text-[#53bdeb] font-extrabold tracking-[-2px] text-[11px] ml-0.5" title="Read">
+                                    ✓✓
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
@@ -627,7 +693,9 @@
 
                   {/* Quick Suggestion Pills Right Above Input Bar */}
                   {!buyerDetail?.lead?.opted_out && (
-                    <div className="px-3 pt-2.5 pb-1 bg-slate-900/95 border-t border-slate-800/90 flex flex-wrap gap-1.5">
+                    <div className={`px-3 pt-2.5 pb-1 flex flex-wrap gap-1.5 border-t ${
+                      isWhatsApp ? "bg-[#202c33] border-[#2a3942]" : "bg-slate-900/95 border-slate-800/90"
+                    }`}>
                       {[
                         "Compare Voice AI vs Field OS",
                         "Can we get a 20% volume discount?",
@@ -640,7 +708,7 @@
                           onClick={() => sendBuyerMessage(pill)}
                           className={`text-xs px-3 py-1.5 rounded-full border transition font-medium disabled:opacity-50 ${
                             isWhatsApp
-                              ? "bg-emerald-950/70 hover:bg-emerald-900/80 border-emerald-700/70 text-emerald-200"
+                              ? "bg-[#111b21] hover:bg-[#005c4b] border-[#2a3942] text-[#00a884] hover:text-white"
                               : "bg-slate-950 hover:bg-indigo-950/80 border-slate-700 hover:border-indigo-500/70 text-cyan-300"
                           }`}
                         >
@@ -656,7 +724,7 @@
                       e.preventDefault();
                       sendBuyerMessage();
                     }}
-                    className="px-3 pb-3 pt-1.5 bg-slate-900/95 flex gap-2"
+                    className={`px-3 pb-3 pt-1.5 flex gap-2 ${isWhatsApp ? "bg-[#202c33]" : "bg-slate-900/95"}`}
                   >
                     <input
                       type="text"
@@ -666,15 +734,23 @@
                       placeholder={
                         buyerDetail?.lead?.opted_out
                           ? "You have unsubscribed. Re-enable messages below to chat."
+                          : isWhatsApp
+                          ? "Message CredResolve Official..."
                           : "Ask a question about products, pricing, or pilots..."
                       }
-                      className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white focus:outline-none focus:border-indigo-500 disabled:opacity-60"
+                      className={`flex-1 px-3.5 py-2 text-sm text-white focus:outline-none disabled:opacity-60 ${
+                        isWhatsApp
+                          ? "bg-[#2a3942] border border-transparent focus:border-[#00a884] rounded-full placeholder-[#8696a0]"
+                          : "bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-lg"
+                      }`}
                     />
                     <button
                       type="submit"
                       disabled={sending || buyerDetail?.lead?.opted_out}
-                      className={`px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50 ${
-                        isWhatsApp ? "bg-emerald-600 hover:bg-emerald-500" : "bg-indigo-600 hover:bg-indigo-500"
+                      className={`px-4 py-2 text-sm font-semibold disabled:opacity-50 transition ${
+                        isWhatsApp
+                          ? "bg-[#00a884] hover:bg-[#06cf9c] text-slate-950 rounded-full"
+                          : "bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg"
                       }`}
                     >
                       {sending ? "..." : "Send"}
@@ -682,7 +758,9 @@
                   </form>
 
                   {/* Privacy & Opt-Out Control Footer */}
-                  <div className="px-4 py-2 bg-slate-950 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
+                  <div className={`px-4 py-2 border-t flex items-center justify-between text-[11px] ${
+                    isWhatsApp ? "bg-[#111b21] border-[#2a3942] text-[#8696a0]" : "bg-slate-950 border-slate-800/80 text-slate-400"
+                  }`}>
                     <span>We respect your communication preferences.</span>
                     <div className="flex items-center gap-3">
                       {buyerDetail?.lead?.opted_out ? (
