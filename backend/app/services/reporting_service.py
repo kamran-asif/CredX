@@ -13,6 +13,70 @@ from ..models.db_models import AuditFlag, Booking, DailyReport, DealDeskRequest,
 REPORTS_DIR = ROOT_DIR / "reports"
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
+DISPLAY_LABELS: Dict[str, str] = {
+    # Products
+    "digital_nudges": "Pre-Due & Digital Nudges",
+    "voice_ai": "Voice AI Engine",
+    "aayudh_engine": "Aayudh Strategy Engine",
+    "field_os": "Field Collection OS",
+    "legal_odr": "Legal & ODR Suite",
+    # Objections
+    "pricing_budget": "Pricing & Budget",
+    "voice_ai_quality": "Voice AI Naturalness",
+    "integration_effort": "IT & LMS Integration",
+    "existing_vendor_incumbent": "Existing Vendor / Agency",
+    "compliance_security": "RBI Compliance & Security",
+    "unauthorized_discount_demand": "Above-Cap Discount Demand",
+    # Intents
+    "product_discovery": "Product Discovery",
+    "pricing_inquiry": "Pricing & ROI Inquiry",
+    "competitor_comparison": "Competitor Evaluation",
+    "unauthorized_discount_request": "Discount Negotiation (>10%)",
+    "compliance_security_inquiry": "Compliance & InfoSec Inquiry",
+    "integration_inquiry": "Integration & Go-Live Inquiry",
+    "undecided_exploration": "Early Exploration (Undecided)",
+    "booking_conversion": "Demo / Pilot Booking",
+    "callback_request": "Callback Request",
+    "human_escalation": "Specialist Escalation",
+    "objection_rejection": "Not Interested",
+    "opt_out": "Opt-Out / Do Not Contact",
+    "opt_in_resume": "Consent Opt-In",
+    "greeting": "Initial Greeting",
+    "affirmative_followup": "Positive Follow-Up",
+    # Stages & Dispositions
+    "new": "New",
+    "engaged": "Engaged",
+    "qualified": "Qualified",
+    "proposal": "Proposal",
+    "converted": "Converted",
+    "lost": "Closed Lost",
+    "opted_out": "Opted Out (DND)",
+    "new_lead": "New Inbound",
+    "discovery_in_progress": "Discovery in Progress",
+    "qualified_interested": "Qualified — High Intent",
+    "demo_booked": "Demo Scheduled",
+    "pilot_booked": "30-Day Pilot Scheduled",
+    "callback_scheduled": "Callback Scheduled",
+    "opted_out_dnd": "Do Not Contact",
+    "lost_not_interested": "Declined",
+    "stopped_max_touches": "Nurture Completed (No Reply)",
+    "re_engaged_inbound": "Re-Engaged Inbound",
+}
+
+
+def human_label(raw: str) -> str:
+    if not raw:
+        return "—"
+    if raw in DISPLAY_LABELS:
+        return DISPLAY_LABELS[raw]
+    return raw.replace("_", " ").strip().title()
+
+
+def _format_counter_bullets(mapping: Dict[str, Any]) -> str:
+    if not mapping:
+        return "None recorded yet"
+    return ", ".join(f"{human_label(k)} ({v})" for k, v in mapping.items())
+
 
 def compute_bi_metrics(db: Session) -> Dict[str, Any]:
     """
@@ -132,34 +196,28 @@ def compute_bi_metrics(db: Session) -> Dict[str, Any]:
     if objection_counts:
         top_obj, top_obj_cnt = objection_counts.most_common(1)[0]
         insights.append({
-            "type": "Pattern Detected",
-            "finding": f"Top recurring sales objection is '{top_obj}' ({top_obj_cnt} leads).",
-            "recommendation": "Proactively introduce the Rs 75K Champion-Challenger Pilot (waived on annual sign-up) and ROI calculator earlier in discovery.",
+            "type": "Objection Trend",
+            "finding": f"Top recurring buyer objection is '{human_label(top_obj)}' ({top_obj_cnt} account(s)).",
+            "recommendation": "Lead earlier with the ₹75,000 Champion-Challenger Pilot (credited on annual sign-up) and side-by-side BPO savings calculator.",
         })
     if len(deal_desk) > 0:
         insights.append({
-            "type": "Commercial Risk",
-            "finding": f"{len(deal_desk)} prospect(s) requested unauthorized discounts above the 10% AI cap.",
-            "recommendation": "Equip AEs with tiered volume-commitment slabs (e.g. 24-month lock-in) so Deal Desk closes enterprise deals without margin erosion.",
-        })
-    if fallback_count > 0:
-        insights.append({
-            "type": "Reliability Alert",
-            "finding": f"{fallback_count} turn(s) triggered resilient fallback recovery due to API/model faults.",
-            "recommendation": "Review audit flags and configure multi-region OpenAI / Azure OpenAI secondary endpoint to keep fallback rate below 1%.",
+            "type": "Deal Desk Activity",
+            "finding": f"{len(deal_desk)} enterprise prospect(s) requested discounts above the 10% standard threshold.",
+            "recommendation": "Equip Account Executives with 24-month volume-tier commitments to close large portfolios while protecting gross margins.",
         })
     if product_demand:
         top_prod, top_prod_cnt = product_demand.most_common(1)[0]
         insights.append({
-            "type": "Demand Signal",
-            "finding": f"Highest product demand is for '{top_prod}' ({top_prod_cnt} prospects).",
-            "recommendation": f"Feature '{top_prod}' ROI benchmarks and live Hinglish demos at the top of outbound WhatsApp/email sequences.",
+            "type": "Product Demand Signal",
+            "finding": f"Strongest demand is for {human_label(top_prod)} ({top_prod_cnt} prospect(s)).",
+            "recommendation": f"Prioritize {human_label(top_prod)} recovery benchmarks and Hinglish call samples in outbound sequences.",
         })
     if not insights:
         insights.append({
-            "type": "Baseline Active",
-            "finding": "System is collecting initial interaction telemetry.",
-            "recommendation": "Run the 7 mandatory demo scenarios or ingest additional leads to populate pattern insights.",
+            "type": "Pipeline Status",
+            "finding": "Active monitoring enabled across inbound sales channels.",
+            "recommendation": "Continue monitoring qualification velocity and follow-up response rates.",
         })
 
     return {
@@ -274,10 +332,10 @@ def generate_daily_management_report(db: Session, deliver: bool = True) -> Dict[
         f"| Opted-Out (DND Enforced) | {f['opted_out']} |",
         "",
         "## 3. Product-Level Demand & Customer Objections",
-        f"- **Product Demand:** {json.dumps(metrics['product_demand']) or 'None yet'}",
-        f"- **Customer Intents:** {json.dumps(metrics['intents']) or 'None yet'}",
-        f"- **Top Objections:** {json.dumps(metrics['objections']) or 'None yet'}",
-        f"- **Lost / Non-Conversion Reasons:** {json.dumps(metrics['lost_reasons']) or 'None'}",
+        f"- **Product Demand:** {_format_counter_bullets(metrics['product_demand'])}",
+        f"- **Customer Intents:** {_format_counter_bullets(metrics['intents'])}",
+        f"- **Top Objections:** {_format_counter_bullets(metrics['objections'])}",
+        f"- **Lost / Non-Conversion Reasons:** {_format_counter_bullets(metrics['lost_reasons'])}",
         "",
         "## 4. AI Performance, Latency & Unit Cost",
         "| Metric | Value |",
@@ -306,7 +364,7 @@ def generate_daily_management_report(db: Session, deliver: bool = True) -> Dict[
     for ls in metrics["lead_summaries"]:
         safe_sum = (ls["summary"] or "").replace("|", "/").replace("\n", " ")
         lines.append(
-            f"| {ls['name']} | {ls['company'] or '-'} | {ls['stage']} | {ls['disposition']} | {ls['qualification_score']} | {safe_sum} |"
+            f"| {ls['name']} | {ls['company'] or '-'} | {human_label(ls['stage'])} | {human_label(ls['disposition'])} | {ls['qualification_score']} | {safe_sum} |"
         )
 
     md_text = "\n".join(lines) + "\n"

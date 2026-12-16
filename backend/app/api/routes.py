@@ -327,16 +327,3 @@ def restore_lead_consent(lead_id: int, db: Session = Depends(get_db)):
     lead.disposition = "re_engaged_inbound"
     db.commit()
     return _serialize_lead(lead)
-
-
-@router.post("/system/openai-key")
-def set_runtime_openai_key(payload: Dict[str, Any]):
-    key = (payload.get("api_key") or "").strip()
-    settings = get_settings()
-    settings.openai_api_key = key
-    rag_service.embeddings = None
-    return {
-        "openai_configured": settings.has_openai_key,
-        "chat_model": settings.openai_chat_model,
-        "complex_model": settings.openai_complex_model,
-    }

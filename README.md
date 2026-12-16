@@ -25,15 +25,20 @@ uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
 
 Open **http://localhost:8000** for the interactive Sales & BI Console, and **http://localhost:8000/docs** for the Swagger OpenAPI explorer.
 
-## Running Automated Tests & Benchmarks
+## Running Automated Tests, Edge-Case Scenarios & Benchmarks
+All chaos/fault-injection checks, the 7 mandatory edge-case scenarios, and the 8-dimension AI evaluation harness run via automated backend suites rather than cluttering the live customer/sales UI:
 
 ```bash
+# Run automated pytest verification suite
 pytest backend/tests/test_end_to_end.py -v
+
+# Seed all 7 mandatory scenarios, run 8-dimension evals, and regenerate the daily report
+python -m scripts.run_demo_and_evals
 ```
 
-## Live Evaluation Controls (Modify & Test On-the-Fly)
-- **Change Product/Pricing Info Live**: Edit `backend/app/data/knowledge_base.json` and click **Hot-Reload Knowledge Base** (or `POST /api/kb/reload`).
-- **Simulate System Failures Live**: Toggle **Simulate OpenAI LLM Outage** or **Simulate External CRM Outage** in Tab 2 (*Mandatory Scenarios & Chaos Lab*).
+## Configuration & Live Updates
+- **Secrets Management**: Configure `OPENAI_API_KEY` strictly on the server via `.env` or cloud secret manager (never exposed in the frontend UI).
+- **Zero-Downtime Knowledge Base Reload**: Edit `backend/app/data/knowledge_base.json` and call `POST /api/kb/reload`.
 
 ## 1-Click Cloud Deployment
 Includes `Dockerfile` and `render.yaml` ready for Render, Railway, or Fly.io:

@@ -1,5 +1,8 @@
 import json
+import logging
 import time
+
+logger = logging.getLogger("credresolve.sales_agent")
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -99,10 +102,10 @@ def _resilient_fallback_reply(
     tool_calls_log: List[Dict[str, Any]] = []
     guardrails: List[str] = []
     intent = nlu["intent"]
-    prefix = ""
     if llm_error_note:
+        logger.warning("Primary LLM unavailable (%s); served via resilient backup engine for lead_id=%s", llm_error_note, lead.id)
         guardrails.append("llm_failure_recovered_via_fallback")
-        prefix = "(Note: Our primary AI reasoning service experienced a temporary hiccup, so I switched to our resilient backup assistant seamlessly.)\n\n"
+    prefix = ""
 
     # 1. Opt-out
     if intent == "opt_out":
